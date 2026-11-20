@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"compress/zlib"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,8 +11,10 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/MoeForge/moego/json"
 	"github.com/gin-gonic/gin"
 	"github.com/klauspost/compress/zstd"
+	log "github.com/sirupsen/logrus"
 )
 
 // MaxRequestBodyBytesContextKey stores the configured request body size limit (in bytes) on the Gin context.
@@ -50,6 +51,9 @@ func ReadRequestBody(c *gin.Context) ([]byte, error) {
 		}
 		return nil, err
 	}
+	// The body is now plaintext: drop Content-Encoding so nothing downstream
+	// (executors, plugins, header passthrough) decodes or forwards it again.
+	c.Request.Header.Del("Content-Encoding")
 	return decoded, nil
 }
 
@@ -67,7 +71,7 @@ func decodeRequestBody(raw []byte, encoding string, maxBytes int64) ([]byte, err
 				return nil, err
 			}
 			body = decoded
-		case "gzip":
+		case "gzip", "x-gzip":
 			decoded, err := decodeGzipRequestBody(body, maxBytes)
 			if err != nil {
 				return nil, err
@@ -87,19 +91,23 @@ func decodeRequestBody(raw []byte, encoding string, maxBytes int64) ([]byte, err
 }
 
 func decodeGzipRequestBody(raw []byte, maxBytes int64) ([]byte, error) {
-	reader, err := gzip.NewReader(bytes.NewReader(raw))
-	if err != nil {
-		return nil, fmt.Errorf("failed to create gzip request decoder: %w", err)
+	gzReader, errNewReader := gzip.NewReader(bytes.NewReader(raw))
+	if errNewReader != nil {
+		return nil, fmt.Errorf("failed to create gzip request decoder: %w", errNewReader)
 	}
-	defer reader.Close()
+	defer func() {
+		if errClose := gzReader.Close(); errClose != nil {
+			log.Warnf("failed to close gzip request decoder: %v", errClose)
+		}
+	}()
 
-	var r io.Reader = reader
+	var reader io.Reader = gzReader
 	if maxBytes > 0 && maxBytes < math.MaxInt64 {
-		r = io.LimitReader(reader, maxBytes+1)
+		reader = io.LimitReader(gzReader, maxBytes+1)
 	}
-	decoded, err := io.ReadAll(r)
-	if err != nil {
-		return nil, fmt.Errorf("failed to decode gzip request body: %w", err)
+	decoded, errReadAll := io.ReadAll(reader)
+	if errReadAll != nil {
+		return nil, fmt.Errorf("failed to decode gzip request body: %w", errReadAll)
 	}
 	if maxBytes > 0 && int64(len(decoded)) > maxBytes {
 		return nil, &http.MaxBytesError{Limit: maxBytes}

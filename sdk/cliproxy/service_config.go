@@ -108,11 +108,15 @@ func normalizedRoutingRuntimeState(cfg *config.Config) routingRuntimeState {
 	return state
 }
 
-func buildSingleSelector(strategy string, sticky int, sessionAffinity bool, sessionAffinityTTL time.Duration, sessionAffinitySubagents *bool, sessionAffinityRebindOn string) coreauth.Selector {
+func buildSingleSelector(strategy string, sticky int, sessionAffinity bool, sessionAffinityTTL time.Duration, sessionAffinitySubagents *bool, sessionAffinityRebindOn string, existing coreauth.Selector) coreauth.Selector {
 	var selector coreauth.Selector
 	switch strategy {
 	case "weighted-round-robin":
-		selector = &coreauth.WeightedRoundRobinSelector{}
+		if existingWeighted := coreauth.UnwrapWeightedRoundRobinSelector(existing); existingWeighted != nil {
+			selector = existingWeighted
+		} else {
+			selector = &coreauth.WeightedRoundRobinSelector{}
+		}
 	case "fill-first":
 		selector = &coreauth.FillFirstSelector{}
 	default:
@@ -131,8 +135,20 @@ func buildSingleSelector(strategy string, sticky int, sessionAffinity bool, sess
 	return selector
 }
 
-func newRoutingSelector(state routingRuntimeState, cfg *config.Config) coreauth.Selector {
-	globalSelector := buildSingleSelector(state.strategy, state.sticky, state.sessionAffinity, state.sessionAffinityTTL, &state.sessionAffinitySubagents, state.sessionAffinityRebindOn)
+func newRoutingSelector(state routingRuntimeState, cfg ...*config.Config) coreauth.Selector {
+	var c *config.Config
+	if len(cfg) > 0 {
+		c = cfg[0]
+	}
+	return newRoutingSelectorWithExistingAndConfig(state, nil, c)
+}
+
+func newRoutingSelectorWithExisting(state routingRuntimeState, existing coreauth.Selector) coreauth.Selector {
+	return newRoutingSelectorWithExistingAndConfig(state, existing, nil)
+}
+
+func newRoutingSelectorWithExistingAndConfig(state routingRuntimeState, existing coreauth.Selector, cfg *config.Config) coreauth.Selector {
+	globalSelector := buildSingleSelector(state.strategy, state.sticky, state.sessionAffinity, state.sessionAffinityTTL, &state.sessionAffinitySubagents, state.sessionAffinityRebindOn, existing)
 	if cfg == nil || len(cfg.Routing.Providers) == 0 {
 		return globalSelector
 	}
@@ -167,7 +183,7 @@ func newRoutingSelector(state routingRuntimeState, cfg *config.Config) coreauth.
 			}
 		}
 
-		providerSelectors[pName] = buildSingleSelector(effStrat, effSticky, effAffinity, effTTL, &state.sessionAffinitySubagents, state.sessionAffinityRebindOn)
+		providerSelectors[pName] = buildSingleSelector(effStrat, effSticky, effAffinity, effTTL, &state.sessionAffinitySubagents, state.sessionAffinityRebindOn, nil)
 	}
 
 	return coreauth.NewMultiProviderSelector(globalSelector, providerSelectors)
@@ -304,6 +320,9 @@ func (s *Service) applyConfigRuntime(ctx context.Context, commit configCommit, s
 		return false
 	}
 	s.syncPluginModelRuntime(registrationCtx)
+	if ctx.Err() == nil && s.hooks.OnConfigApplied != nil {
+		s.hooks.OnConfigApplied(s, cfg)
+	}
 	return ctx.Err() == nil
 }
 
@@ -319,7 +338,7 @@ func (s *Service) applyManagerConfig(ctx context.Context, commit configCommit) b
 	}
 	routingState := normalizedRoutingRuntimeState(commit.cfg)
 	if s.appliedRoutingState == nil || *s.appliedRoutingState != routingState {
-		s.coreManager.SetSelector(newRoutingSelector(routingState, commit.cfg))
+		s.coreManager.SetSelector(newRoutingSelectorWithExistingAndConfig(routingState, s.coreManager.Selector(), commit.cfg))
 		s.appliedRoutingState = &routingState
 	}
 	s.applyRetryConfig(commit.cfg)
