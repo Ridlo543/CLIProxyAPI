@@ -548,12 +548,58 @@ func (s *Service) antigravityHomeEnabled() bool {
 }
 
 func filterAntigravityModels(models []*ModelInfo, hints antigravityModelCapabilityHints) []*ModelInfo {
+	if hints.ModelIDs == nil {
+		return models
+	}
+	if len(hints.ModelIDs) == 0 {
+		return nil
+	}
 	filtered := make([]*ModelInfo, 0, len(models))
+	hasClaudeOpus := false
+	hasClaudeSonnet := false
+	gemini4Families := make(map[string]bool)
+	for id := range hints.ModelIDs {
+		if strings.HasPrefix(id, "claude-opus") {
+			hasClaudeOpus = true
+		}
+		if strings.HasPrefix(id, "claude-sonnet") {
+			hasClaudeSonnet = true
+		}
+		if strings.HasPrefix(id, "gemini-4-") {
+			clean := strings.TrimSuffix(id, "-disabled")
+			parts := strings.Split(clean, "-")
+			if len(parts) >= 3 {
+				gemini4Families[parts[0]+"-"+parts[1]+"-"+parts[2]] = true
+			}
+		}
+	}
 	for _, model := range models {
 		if model != nil {
 			normID := normalizeAntigravityFetchedModelID(model.ID)
-			if _, ok := hints.ModelIDs[normID]; ok || strings.HasPrefix(normID, "gemini-4-") {
+			if _, ok := hints.ModelIDs[normID]; ok {
 				filtered = append(filtered, model)
+				continue
+			}
+			// If account has Claude Opus entitlement, retain Claude Opus 5.5 replacement models
+			if hasClaudeOpus && strings.HasPrefix(normID, "claude-opus-5-5") {
+				filtered = append(filtered, model)
+				continue
+			}
+			// If account has Claude Sonnet entitlement, retain Claude Sonnet 5.5 replacement models
+			if hasClaudeSonnet && strings.HasPrefix(normID, "claude-sonnet-5-5") {
+				filtered = append(filtered, model)
+				continue
+			}
+			// If account has a Gemini 4 family (even if marked -disabled), retain suffixed variants of that family
+			if strings.HasPrefix(normID, "gemini-4-") {
+				parts := strings.Split(normID, "-")
+				if len(parts) >= 3 {
+					fam := parts[0] + "-" + parts[1] + "-" + parts[2]
+					if gemini4Families[fam] {
+						filtered = append(filtered, model)
+						continue
+					}
+				}
 			}
 		}
 	}

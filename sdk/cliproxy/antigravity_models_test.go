@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/MoeForge/moego/ojson"
 	coreauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 )
 
@@ -20,6 +21,23 @@ type antigravityModelRoundTripper func(*http.Request) (*http.Response, error)
 
 func (f antigravityModelRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	return f(req)
+}
+
+func antigravityModelsRequestPayload(auth *coreauth.Auth) string {
+	doc := ojson.NewDoc([]byte("{}"))
+	if auth != nil {
+		projectID := ""
+		if auth.Attributes != nil {
+			projectID = auth.Attributes["project_id"]
+		}
+		if projectID == "" && auth.Metadata != nil {
+			if p, ok := auth.Metadata["project_id"].(string); ok {
+				projectID = p
+			}
+		}
+		doc.Set("project", strings.TrimSpace(projectID))
+	}
+	return string(doc.Bytes())
 }
 
 func TestAntigravityModelsRequestPayload(t *testing.T) {

@@ -431,6 +431,10 @@ func WithAntigravityBuiltins(models []*ModelInfo) []*ModelInfo {
 		antigravityBuiltinGemini4ArgonHighModelInfo(),
 		antigravityBuiltinGemini4ArgonMediumModelInfo(),
 		antigravityBuiltinGemini4ArgonLowModelInfo(),
+		antigravityBuiltinGemini4NeonHighModelInfo(),
+		antigravityBuiltinGemini4NeonXhighModelInfo(),
+		antigravityBuiltinGemini4NeonMediumModelInfo(),
+		antigravityBuiltinGemini4NeonLowModelInfo(),
 	)
 }
 
@@ -659,6 +663,110 @@ func antigravityBuiltinGemini4ArgonLowModelInfo() *ModelInfo {
 			Max:            65535,
 			DynamicAllowed: true,
 			Levels:         []string{"low", "medium", "high"},
+		},
+		SupportedInputModalities:  []string{"text", "image", "audio", "video"},
+		SupportedOutputModalities: []string{"text"},
+		NativeCapabilities: &NativeCapabilities{
+			WebSearch: boolPointer(true),
+		},
+	}
+}
+
+func antigravityBuiltinGemini4NeonHighModelInfo() *ModelInfo {
+	return &ModelInfo{
+		ID:                  "gemini-4-neon-high",
+		Object:              "model",
+		OwnedBy:             "antigravity",
+		Type:                "antigravity",
+		DisplayName:         "Gemini 4 Neon (High)",
+		Name:                "gemini-4-neon-high",
+		Description:         "Gemini 4 Neon (High)",
+		ContextLength:       1048576,
+		MaxCompletionTokens: 65536,
+		SupportsWebSearch:   true,
+		Thinking: &ThinkingSupport{
+			Min:            1,
+			Max:            65535,
+			DynamicAllowed: true,
+			Levels:         []string{"low", "medium", "high", "xhigh"},
+		},
+		SupportedInputModalities:  []string{"text", "image", "audio", "video"},
+		SupportedOutputModalities: []string{"text"},
+		NativeCapabilities: &NativeCapabilities{
+			WebSearch: boolPointer(true),
+		},
+	}
+}
+
+func antigravityBuiltinGemini4NeonXhighModelInfo() *ModelInfo {
+	return &ModelInfo{
+		ID:                  "gemini-4-neon-xhigh",
+		Object:              "model",
+		OwnedBy:             "antigravity",
+		Type:                "antigravity",
+		DisplayName:         "Gemini 4 Neon (Extra High)",
+		Name:                "gemini-4-neon-xhigh",
+		Description:         "Gemini 4 Neon (Extra High)",
+		ContextLength:       1048576,
+		MaxCompletionTokens: 65536,
+		SupportsWebSearch:   true,
+		Thinking: &ThinkingSupport{
+			Min:            1,
+			Max:            65535,
+			DynamicAllowed: true,
+			Levels:         []string{"low", "medium", "high", "xhigh"},
+		},
+		SupportedInputModalities:  []string{"text", "image", "audio", "video"},
+		SupportedOutputModalities: []string{"text"},
+		NativeCapabilities: &NativeCapabilities{
+			WebSearch: boolPointer(true),
+		},
+	}
+}
+
+func antigravityBuiltinGemini4NeonMediumModelInfo() *ModelInfo {
+	return &ModelInfo{
+		ID:                  "gemini-4-neon-medium",
+		Object:              "model",
+		OwnedBy:             "antigravity",
+		Type:                "antigravity",
+		DisplayName:         "Gemini 4 Neon (Medium)",
+		Name:                "gemini-4-neon-medium",
+		Description:         "Gemini 4 Neon (Medium)",
+		ContextLength:       1048576,
+		MaxCompletionTokens: 65536,
+		SupportsWebSearch:   true,
+		Thinking: &ThinkingSupport{
+			Min:            1,
+			Max:            65535,
+			DynamicAllowed: true,
+			Levels:         []string{"low", "medium", "high", "xhigh"},
+		},
+		SupportedInputModalities:  []string{"text", "image", "audio", "video"},
+		SupportedOutputModalities: []string{"text"},
+		NativeCapabilities: &NativeCapabilities{
+			WebSearch: boolPointer(true),
+		},
+	}
+}
+
+func antigravityBuiltinGemini4NeonLowModelInfo() *ModelInfo {
+	return &ModelInfo{
+		ID:                  "gemini-4-neon-low",
+		Object:              "model",
+		OwnedBy:             "antigravity",
+		Type:                "antigravity",
+		DisplayName:         "Gemini 4 Neon (Low)",
+		Name:                "gemini-4-neon-low",
+		Description:         "Gemini 4 Neon (Low)",
+		ContextLength:       1048576,
+		MaxCompletionTokens: 65536,
+		SupportsWebSearch:   true,
+		Thinking: &ThinkingSupport{
+			Min:            1,
+			Max:            65535,
+			DynamicAllowed: true,
+			Levels:         []string{"low", "medium", "high", "xhigh"},
 		},
 		SupportedInputModalities:  []string{"text", "image", "audio", "video"},
 		SupportedOutputModalities: []string{"text"},

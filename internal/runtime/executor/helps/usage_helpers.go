@@ -34,6 +34,7 @@ type UsageReporter struct {
 	requestID            string
 	traceID              string
 	selectionID          string
+	homeSelection        *usage.HomeSelection
 	provider             string
 	baseURL              string
 	executorType         string
@@ -141,6 +142,7 @@ func NewUsageReporter(ctx context.Context, provider, model string, auth *cliprox
 		requestID:         uuid.NewString(),
 		traceID:           traceID,
 		selectionID:       usage.SelectionIDFromContext(ctx),
+		homeSelection:     usage.HomeSelectionFromContext(ctx),
 		provider:          provider,
 		baseURL:           baseURL,
 		model:             model,
@@ -613,6 +615,13 @@ func (r *UsageReporter) buildAdditionalModelRecord(model string, detail usage.De
 	}
 	rec := r.buildRecordForModel(model, detail, false, usage.Failure{})
 	rec.RequestID = uuid.NewString()
+	if rec.HomeSelection != nil {
+		// Split billing details do not represent another scheduled request.
+		// Mark them separately without changing the primary usage metadata.
+		selection := *rec.HomeSelection
+		selection.Additional = true
+		rec.HomeSelection = &selection
+	}
 	return rec, true
 }
 
@@ -751,6 +760,7 @@ func (r *UsageReporter) buildRecordForModel(model string, detail usage.Detail, f
 		RequestID:            r.requestID,
 		TraceID:              r.traceID,
 		SelectionID:          r.selectionID,
+		HomeSelection:        r.homeSelection,
 		Provider:             r.provider,
 		BaseURL:              r.baseURL,
 		ExecutorType:         r.executorType,
@@ -3404,16 +3414,29 @@ func parseGeminiFamilyUsageDetail(node ojson.Result) usage.Detail {
 		}
 	}
 	if cacheDetails.Exists() {
-		var cachedText int64
-		var hasCachedText bool
+		var cachedText, cachedImg, cachedAudio int64
+		var hasCachedText, hasCachedImg, hasCachedAudio bool
 		parseModalityList(cacheDetails, func(mod string, cnt int64) {
-			if mod == "TEXT" {
+			switch mod {
+			case "TEXT":
 				cachedText += cnt
 				hasCachedText = true
+			case "IMAGE":
+				cachedImg += cnt
+				hasCachedImg = true
+			case "AUDIO":
+				cachedAudio += cnt
+				hasCachedAudio = true
 			}
 		})
 		if hasCachedText {
 			detail.CachedTextTokens = usage.Int64Ptr(cachedText)
+		}
+		if hasCachedImg {
+			detail.CachedImageTokens = usage.Int64Ptr(cachedImg)
+		}
+		if hasCachedAudio {
+			detail.CachedAudioTokens = usage.Int64Ptr(cachedAudio)
 		}
 	}
 	if candDetails.Exists() {
@@ -3713,6 +3736,86 @@ func parseInteractionsUsageDetail(node ojson.Result) usage.Detail {
 		detail.ReasoningTokens,
 		detail.TotalTokens,
 	)
+	parseInteractionsModalities := func(arr ojson.Result, target func(mod string, cnt int64)) {
+		if !arr.Exists() || !arr.IsArray() {
+			return
+		}
+		arr.ForEach(func(_, entry ojson.Result) bool {
+			mod := strings.ToUpper(strings.TrimSpace(entry.Get("modality").String()))
+			if mod == "" {
+				return true
+			}
+			cntNode := firstExistingUsageNode(entry, "tokens", "tokenCount", "token_count")
+			if cntNode.Type == ojson.Number {
+				target(mod, cntNode.Int())
+			}
+			return true
+		})
+	}
+	if inMod := firstExistingUsageNode(node, "input_tokens_by_modality", "inputTokensByModality"); inMod.Exists() {
+		var textIn, imgIn, audioIn, videoIn, docIn int64
+		var hasTextIn, hasImgIn, hasAudioIn, hasVideoIn, hasDocIn bool
+		parseInteractionsModalities(inMod, func(mod string, cnt int64) {
+			switch mod {
+			case "TEXT":
+				textIn += cnt
+				hasTextIn = true
+			case "IMAGE":
+				imgIn += cnt
+				hasImgIn = true
+			case "AUDIO":
+				audioIn += cnt
+				hasAudioIn = true
+			case "VIDEO":
+				videoIn += cnt
+				hasVideoIn = true
+			case "DOCUMENT", "FILE":
+				docIn += cnt
+				hasDocIn = true
+			}
+		})
+		if hasTextIn {
+			detail.TextInputTokens = usage.Int64Ptr(textIn)
+		}
+		if hasImgIn {
+			detail.ImageInputTokens = usage.Int64Ptr(imgIn)
+		}
+		if hasAudioIn {
+			detail.AudioInputTokens = usage.Int64Ptr(audioIn)
+		}
+		if hasVideoIn {
+			detail.VideoInputTokens = usage.Int64Ptr(videoIn)
+		}
+		if hasDocIn {
+			detail.FileInputTokens = usage.Int64Ptr(docIn)
+		}
+	}
+	if cacheMod := firstExistingUsageNode(node, "cached_tokens_by_modality", "cachedTokensByModality"); cacheMod.Exists() {
+		var cachedText, cachedImg, cachedAudio int64
+		var hasCachedText, hasCachedImg, hasCachedAudio bool
+		parseInteractionsModalities(cacheMod, func(mod string, cnt int64) {
+			switch mod {
+			case "TEXT":
+				cachedText += cnt
+				hasCachedText = true
+			case "IMAGE":
+				cachedImg += cnt
+				hasCachedImg = true
+			case "AUDIO":
+				cachedAudio += cnt
+				hasCachedAudio = true
+			}
+		})
+		if hasCachedText {
+			detail.CachedTextTokens = usage.Int64Ptr(cachedText)
+		}
+		if hasCachedImg {
+			detail.CachedImageTokens = usage.Int64Ptr(cachedImg)
+		}
+		if hasCachedAudio {
+			detail.CachedAudioTokens = usage.Int64Ptr(cachedAudio)
+		}
+	}
 	return detail
 }
 

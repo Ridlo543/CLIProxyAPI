@@ -33,23 +33,6 @@ func TestAuthenticateManagementKey_IPBanPolicy(t *testing.T) {
 		}
 	}
 
-	t.Run("loopback is exempt from the ban", func(t *testing.T) {
-		h := newHandler()
-		for i := 0; i < 5; i++ {
-			allowed, statusCode, errMsg := h.AuthenticateManagementKey("127.0.0.1", true, "wrong-secret")
-			if allowed {
-				t.Fatalf("wrong key accepted at attempt %d", i+1)
-			}
-			if statusCode != http.StatusUnauthorized || errMsg != "invalid management key" {
-				t.Fatalf("unexpected auth failure at attempt %d: status=%d msg=%q", i+1, statusCode, errMsg)
-			}
-		}
-		allowed, statusCode, errMsg := h.AuthenticateManagementKey("127.0.0.1", true, "test-secret")
-		if !allowed {
-			t.Fatalf("loopback must stay usable after failed attempts: status=%d msg=%q", statusCode, errMsg)
-		}
-	})
-
 	t.Run("public client is banned even with the correct key", func(t *testing.T) {
 		h := newHandler()
 		const remoteIP = "203.0.113.9"

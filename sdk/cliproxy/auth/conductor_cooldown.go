@@ -3026,6 +3026,9 @@ func resultErrorFromError(err error) *Error {
 	} else {
 		resultErr = &Error{Message: err.Error()}
 	}
+	if resultErr.Code == "" {
+		resultErr.Code = errorCodeFromError(err)
+	}
 	if resultErr.HTTPStatus == 0 {
 		resultErr.HTTPStatus = statusCodeFromError(err)
 	}
@@ -3039,6 +3042,15 @@ func resultErrorFromError(err error) *Error {
 		}
 	}
 	switch {
+	case isCredentialScopedError(err):
+		switch strings.ToLower(strings.TrimSpace(resultErr.Code)) {
+		case transientRateLimitErrorCode,
+			requestScopedErrorCode,
+			streamTruncatedErrorCode,
+			connectionLifecycleErrorCode,
+			transientTransportErrorCode:
+			resultErr.Code = credentialQuotaErrorCode
+		}
 	case isStreamTruncatedError(err):
 		// Preserve the local truncation classification alongside the public
 		// 502 status so MarkResult can skip credential cooldown.
