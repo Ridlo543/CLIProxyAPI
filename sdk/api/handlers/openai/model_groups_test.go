@@ -66,3 +66,31 @@ func TestOpenAIModelsIncludesContextLengthAndLimits(t *testing.T) {
 		t.Fatalf("expected context_length and context_window 524288 in body: %s", body)
 	}
 }
+
+func TestOpenAIModelsIncludesCodexCatalogMaximumContextLength(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	reg := registry.GetGlobalRegistry()
+	clientID := "test-codex-catalog-max-context-length"
+	reg.RegisterClient(clientID, "codex", []*registry.ModelInfo{{
+		ID:              "gpt-6-luna",
+		MetadataModelID: "gpt-6-luna",
+		Object:          "model",
+		OwnedBy:         "openai",
+		Type:            "openai",
+		ContextLength:   272000,
+	}})
+	t.Cleanup(func() { reg.UnregisterClient(clientID) })
+	base := handlers.NewBaseAPIHandlers(&config.SDKConfig{}, nil)
+	router := gin.New()
+	router.GET("/v1/models", NewOpenAIAPIHandler(base).OpenAIModels)
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, httptest.NewRequest("GET", "/v1/models", nil))
+	if recorder.Code != 200 {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	if !strings.Contains(recorder.Body.String(), `"id":"gpt-6-luna"`) ||
+		!strings.Contains(recorder.Body.String(), `"context_length":272000`) ||
+		!strings.Contains(recorder.Body.String(), `"max_context_length":872000`) {
+		t.Fatalf("Codex Luna default/max context metadata missing: %s", recorder.Body.String())
+	}
+}

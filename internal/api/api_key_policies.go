@@ -11,6 +11,7 @@ import (
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/combos"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
+	sdkhandlers "github.com/router-for-me/CLIProxyAPI/v8/sdk/api/handlers"
 	"github.com/tidwall/gjson"
 )
 
@@ -72,8 +73,9 @@ func modelKnownToRegistry(model string) ([]string, bool) {
 func extractRequestedModel(c *gin.Context) string {
 	var model string
 	if c.Request.Body != nil {
-		raw, err := io.ReadAll(c.Request.Body)
+		raw, err := sdkhandlers.ReadRequestBody(c)
 		if err == nil {
+			c.Request.Header.Del("Content-Encoding")
 			c.Request.Body = io.NopCloser(bytes.NewReader(raw))
 			model = strings.TrimSpace(gjson.GetBytes(raw, "model").String())
 		} else {

@@ -189,3 +189,48 @@ func TestFilterAntigravityModels_RetainsClaude55ForClaudeEntitledAccount(t *test
 		t.Error("did not expect claude-opus-5-5-high when account only has Sonnet")
 	}
 }
+
+func TestFilterAntigravityModels_RetainsGemini4Models(t *testing.T) {
+	catalog := []*ModelInfo{
+		{ID: "gemini-4-hydrogen-high"},
+		{ID: "gemini-4-hydrogen-xhigh"},
+		{ID: "gemini-4-argon-high"},
+		{ID: "gemini-4-carbon-high"},
+		{ID: "gemini-3.8-flash-high"},
+		{ID: "gemini-2.5-flash"},
+	}
+
+	// Hints containing base IDs and disabled tags from Google upstream probe
+	hints := antigravityModelCapabilityHints{
+		ModelIDs: map[string]struct{}{
+			"gemini-4-hydrogen-disabled": {},
+			"gemini-4-argon":            {},
+			"gemini-3.8-flash-high":     {},
+		},
+	}
+
+	filtered := filterAntigravityModels(catalog, hints)
+	ids := make(map[string]bool)
+	for _, m := range filtered {
+		ids[m.ID] = true
+	}
+
+	if !ids["gemini-4-hydrogen-high"] {
+		t.Error("expected gemini-4-hydrogen-high to be kept when hints contain gemini-4-hydrogen-disabled")
+	}
+	if !ids["gemini-4-hydrogen-xhigh"] {
+		t.Error("expected gemini-4-hydrogen-xhigh to be kept when hints contain gemini-4-hydrogen-disabled")
+	}
+	if !ids["gemini-4-argon-high"] {
+		t.Error("expected gemini-4-argon-high to be kept when hints contain gemini-4-argon")
+	}
+	if ids["gemini-4-carbon-high"] {
+		t.Error("did not expect gemini-4-carbon-high when not in hints")
+	}
+	if !ids["gemini-3.8-flash-high"] {
+		t.Error("expected gemini-3.8-flash-high to be kept")
+	}
+	if ids["gemini-2.5-flash"] {
+		t.Error("did not expect gemini-2.5-flash when not in hints")
+	}
+}

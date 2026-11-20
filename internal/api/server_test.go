@@ -2408,6 +2408,49 @@ func TestModelsWithClientVersion_DevinDisplayName(t *testing.T) {
 	}
 }
 
+func TestCodexModelsEndpointPreservesLunaExtendedContextMetadata(t *testing.T) {
+	const clientID = "codex-gpt-6-luna-extended-context-test"
+	modelRegistry := registry.GetGlobalRegistry()
+	modelRegistry.RegisterClient(clientID, "codex", []*registry.ModelInfo{{
+		ID:               "gpt-6-luna",
+		Object:           "model",
+		OwnedBy:          "openai",
+		Type:             "openai",
+		ContextLength:    272000,
+		MaxContextLength: 872000,
+	}})
+	t.Cleanup(func() { modelRegistry.UnregisterClient(clientID) })
+
+	server := newTestServer(t)
+	request := httptest.NewRequest(http.MethodGet, "/v1/models?client_version=0.153.4", nil)
+	request.Header.Set("Authorization", "Bearer test-key")
+	recorder := httptest.NewRecorder()
+	server.engine.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("GET /v1/models?client_version status = %d, body=%s", recorder.Code, recorder.Body.String())
+	}
+
+	var response struct {
+		Models []map[string]any `json:"models"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatalf("decode Codex model catalog: %v", err)
+	}
+	for _, model := range response.Models {
+		if model["slug"] != "gpt-6-luna" {
+			continue
+		}
+		if got := int(model["context_window"].(float64)); got != 272000 {
+			t.Errorf("context_window = %d, want 272000", got)
+		}
+		if got := int(model["max_context_window"].(float64)); got != 872000 {
+			t.Errorf("max_context_window = %d, want 872000", got)
+		}
+		return
+	}
+	t.Fatal("gpt-6-luna missing from Codex model catalog")
+}
+
 func TestHomeCodexClientModels_DevinDisplayName(t *testing.T) {
 	entries := []homeModelEntry{
 		{

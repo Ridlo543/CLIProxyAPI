@@ -2,6 +2,8 @@ package handlers
 
 import (
 	"bytes"
+	"compress/gzip"
+	"compress/zlib"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -65,11 +67,65 @@ func decodeRequestBody(raw []byte, encoding string, maxBytes int64) ([]byte, err
 				return nil, err
 			}
 			body = decoded
+		case "gzip":
+			decoded, err := decodeGzipRequestBody(body, maxBytes)
+			if err != nil {
+				return nil, err
+			}
+			body = decoded
+		case "deflate":
+			decoded, err := decodeDeflateRequestBody(body, maxBytes)
+			if err != nil {
+				return nil, err
+			}
+			body = decoded
 		default:
 			return nil, fmt.Errorf("unsupported request content encoding: %s", enc)
 		}
 	}
 	return body, nil
+}
+
+func decodeGzipRequestBody(raw []byte, maxBytes int64) ([]byte, error) {
+	reader, err := gzip.NewReader(bytes.NewReader(raw))
+	if err != nil {
+		return nil, fmt.Errorf("failed to create gzip request decoder: %w", err)
+	}
+	defer reader.Close()
+
+	var r io.Reader = reader
+	if maxBytes > 0 && maxBytes < math.MaxInt64 {
+		r = io.LimitReader(reader, maxBytes+1)
+	}
+	decoded, err := io.ReadAll(r)
+	if err != nil {
+		return nil, fmt.Errorf("failed to decode gzip request body: %w", err)
+	}
+	if maxBytes > 0 && int64(len(decoded)) > maxBytes {
+		return nil, &http.MaxBytesError{Limit: maxBytes}
+	}
+	return decoded, nil
+}
+
+func decodeDeflateRequestBody(raw []byte, maxBytes int64) ([]byte, error) {
+	reader, err := zlib.NewReader(bytes.NewReader(raw))
+	if err != nil {
+		return nil, fmt.Errorf("failed to create zlib request decoder: %w", err)
+	}
+	defer reader.Close()
+
+	var r io.Reader = reader
+	if maxBytes > 0 && maxBytes < math.MaxInt64 {
+		r = io.LimitReader(reader, maxBytes+1)
+	}
+	decoded, err := io.ReadAll(r)
+	if err != nil {
+		return nil, fmt.Errorf("failed to decode zlib request body: %w", err)
+	}
+	if maxBytes > 0 && int64(len(decoded)) > maxBytes {
+		return nil, &http.MaxBytesError{Limit: maxBytes}
+	}
+	return decoded, nil
 }
 
 func decodeZstdRequestBody(raw []byte, maxBytes int64) ([]byte, error) {

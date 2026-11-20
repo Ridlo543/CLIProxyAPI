@@ -689,6 +689,21 @@ func TestSanitizeCodexClientReasoningMetadataPreservesEmptyArray(t *testing.T) {
 	}
 }
 
+func TestGPT6LunaCatalogSeparatesDefaultAndExtendedContext(t *testing.T) {
+	response := BuildResponseForClient([]map[string]any{{"id": "gpt-6-luna", "context_length": 272000, "max_context_length": 872000}}, nil, false, "")
+	models, ok := response["models"].([]map[string]any)
+	if !ok || len(models) != 1 {
+		t.Fatalf("models = %#v, want one Luna model", response["models"])
+	}
+	model := models[0]
+	if got := intModelValue(model, "context_window"); got != 272000 {
+		t.Errorf("context_window = %d, want default Codex window 272000", got)
+	}
+	if got := intModelValue(model, "max_context_window"); got != 872000 {
+		t.Errorf("max_context_window = %d, want Codex extended maximum 872000", got)
+	}
+}
+
 func TestCodexClientModelsResponse_PrefixedRouteInheritsCanonicalTemplate(t *testing.T) {
 	resp := BuildResponseForClient([]map[string]any{{
 		"id": "1/gpt-6-astra",

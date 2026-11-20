@@ -104,6 +104,15 @@ func TestProbeProviderUpstreamRejectsKey(t *testing.T) {
 	}
 }
 
+func TestProbeProviderDeepSeekWeb(t *testing.T) {
+	r := newProbeTestServer()
+	// Empty userToken should return ok: false
+	out := postProbe(t, r, `{"kind":"deepseek-web","api_key":""}`)
+	if toBool(out["ok"]) {
+		t.Fatalf("empty userToken should not be ok: %v", out)
+	}
+}
+
 func toBool(v any) bool {
 	b, _ := v.(bool)
 	return b

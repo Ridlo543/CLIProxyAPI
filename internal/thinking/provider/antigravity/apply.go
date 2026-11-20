@@ -114,6 +114,8 @@ func (a *Applier) applyLevelFormatDoc(doc *ojson.Doc, config thinking.ThinkingCo
 	_ = doc.Set("request.generationConfig.thinkingConfig.thinkingLevel", string(config.Level))
 	if hasIncludeThoughts {
 		_ = doc.Set("request.generationConfig.thinkingConfig.includeThoughts", includeThoughts)
+	} else if config.Level != "" && config.Level != "minimal" {
+		_ = doc.Set("request.generationConfig.thinkingConfig.includeThoughts", true)
 	}
 	return nil
 }
@@ -140,6 +142,8 @@ func (a *Applier) applyBudgetFormatDoc(doc *ojson.Doc, config thinking.ThinkingC
 	_ = doc.Set("request.generationConfig.thinkingConfig.thinkingBudget", budget)
 	if hasIncludeThoughts {
 		_ = doc.Set("request.generationConfig.thinkingConfig.includeThoughts", includeThoughts)
+	} else if budget > 0 || budget == -1 {
+		_ = doc.Set("request.generationConfig.thinkingConfig.includeThoughts", true)
 	}
 	return nil
 }

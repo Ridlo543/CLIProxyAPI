@@ -223,8 +223,16 @@ type discoveredModelEntry struct {
 
 func parseModelEntryNode(res gjson.Result) (discoveredModelEntry, bool) {
 	id := strings.TrimSpace(res.Get("id").String())
-	if id == "" {
-		id = strings.TrimSpace(res.Get("name").String())
+	name := strings.TrimSpace(res.Get("name").String())
+
+	// For Cloudflare Workers AI (/ai/models/search):
+	// Cloudflare returns "id" as an internal UUID (e.g. "f9f2250b-1048-4a52-9910-d0bf976616a1")
+	// and "name" as the actual model identifier (e.g. "@cf/openai/gpt-oss-120b").
+	// If name starts with "@cf/" or id is a UUID while name is present, prefer name!
+	if strings.HasPrefix(name, "@cf/") || (len(id) == 36 && strings.Count(id, "-") == 4 && name != "") {
+		id = name
+	} else if id == "" {
+		id = name
 	}
 	if id == "" {
 		return discoveredModelEntry{}, false
@@ -369,18 +377,53 @@ func defaultCatalogContextLength(id string) int {
 	}
 }
 
+var globalProtectedModels = map[string]struct{}{
+	"gemini-4-hydrogen":       {},
+	"gemini-4-hydrogen-high":  {},
+	"gemini-4-hydrogen-xhigh": {},
+	"gemini-4-hydrogen-medium":{},
+	"gemini-4-hydrogen-low":   {},
+	"gemini-4-argon":          {},
+	"gemini-4-argon-high":     {},
+	"gemini-4-argon-medium":   {},
+	"gemini-4-argon-low":      {},
+}
+
 func isCustomOrProtectedModel(m config.OpenAICompatibilityModel) bool {
 	nameLower := strings.ToLower(strings.TrimSpace(m.Name))
 	aliasLower := strings.ToLower(strings.TrimSpace(m.Alias))
-	if aliasLower != "" {
+
+	// 1. Explicit pinned flag always wins (user explicitly wants to keep this model)
+	if m.Pinned {
 		return true
 	}
-	for _, marker := range []string{"-jb", "_jb", "jailbreak", "unrestricted", "custom"} {
+
+	// 2. Global protected built-ins (e.g. Gemini 4 Hydrogen, Argon)
+	if _, ok := globalProtectedModels[nameLower]; ok {
+		return true
+	}
+	if _, ok := globalProtectedModels[aliasLower]; ok {
+		return true
+	}
+
+	// 3. User configured a custom alias mapping (e.g. mapping "foo" -> "bar")
+	if aliasLower != "" && aliasLower != nameLower {
+		return true
+	}
+
+	// 4. Standalone pure custom/jailbreak markers that client creates locally (e.g. "jb", "jb-gemini")
+	for _, marker := range []string{"-jb", "_jb", "jailbreak"} {
 		if strings.Contains(nameLower, marker) || strings.Contains(aliasLower, marker) {
 			return true
 		}
 	}
-	return nameLower == "jb" || strings.HasPrefix(nameLower, "jb-") || strings.HasPrefix(nameLower, "jb_")
+	if nameLower == "jb" || strings.HasPrefix(nameLower, "jb-") || strings.HasPrefix(nameLower, "jb_") {
+		return true
+	}
+
+	// Model like "unrestricted" is provided directly by upstream (like Jerouter).
+	// If upstream does not provide it anymore, it is NOT protected and must be pruned!
+	return false
 }
 
 func syncDiscoveredModels(providerName string, existing []config.OpenAICompatibilityModel, payload []byte, freeOnly, prune bool) ([]config.OpenAICompatibilityModel, []string, []string, []string) {

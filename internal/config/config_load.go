@@ -347,6 +347,10 @@ func LoadConfigOptional(configFile string, optional bool) (*Config, error) {
 	// Sanitize Claude key headers
 	cfg.SanitizeClaudeKeys()
 
+	// Sanitize Antigravity and Devin sensitive-word replacement maps.
+	cfg.SanitizeAntigravity()
+	cfg.SanitizeDevin()
+
 	// Sanitize OpenAI compatibility providers: drop entries without base-url
 	cfg.SanitizeOpenAICompatibility()
 
@@ -361,6 +365,7 @@ func LoadConfigOptional(configFile string, optional bool) (*Config, error) {
 
 	// Resolve the Antigravity persona/system instruction and its model allow-list.
 	cfg.SanitizeAntigravitySystemInstruction()
+	cfg.SanitizeCodexSystemInstruction()
 
 	// Resolve per-provider openai-compatibility persona/system instructions.
 	cfg.SanitizeOpenAICompatSystemInstruction()

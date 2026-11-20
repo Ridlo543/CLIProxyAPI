@@ -301,3 +301,134 @@ func TestImportModels_UpstreamContextLengthAlwaysOverrides(t *testing.T) {
 		t.Fatalf("expected upstream context length 2097152 to override existing 1000000, got %d", m.MaxContextLength)
 	}
 }
+
+func TestImportModels_SmartDependencyAndPinnedPruning(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		// Upstream only has deepseek-v4-flash. step-5 and step-3.7 are GONE!
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{
+			{"id": "deepseek-v4-flash"},
+		}})
+	}))
+	defer upstream.Close()
+
+	initial := `openai-compatibility:
+  - name: jerouter
+    base-url: "` + upstream.URL + `"
+    models:
+      - name: deepseek-v4-flash
+      - name: deepseek-unrestricted
+      - name: step-5-unrestricted
+      - name: step-3.7-unrestricted
+      - name: gemini-4-hydrogen
+      - name: custom-pinned-model
+        pinned: true
+`
+	h := policiesTestHandler(t, initial)
+
+	resp := performJSON(h, http.MethodPost, "/openai-compatibility/jerouter/import-models", nil)
+	if resp.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", resp.Code, resp.Body.String())
+	}
+
+	var payload struct {
+		Added   []string `json:"added"`
+		Pruned  []string `json:"pruned"`
+		Skipped []string `json:"skipped"`
+	}
+	_ = json.Unmarshal(resp.Body.Bytes(), &payload)
+
+	// All unrestricted models not present in upstream must be pruned!
+	prunedMap := make(map[string]bool)
+	for _, p := range payload.Pruned {
+		prunedMap[p] = true
+	}
+	if !prunedMap["step-5-unrestricted"] {
+		t.Errorf("expected step-5-unrestricted to be pruned, got pruned: %v", payload.Pruned)
+	}
+	if !prunedMap["step-3.7-unrestricted"] {
+		t.Errorf("expected step-3.7-unrestricted to be pruned, got pruned: %v", payload.Pruned)
+	}
+	if !prunedMap["deepseek-unrestricted"] {
+		t.Errorf("expected deepseek-unrestricted to be pruned when absent in upstream!")
+	}
+
+	// gemini-4-hydrogen must be KEPT (global protected built-in)!
+	if prunedMap["gemini-4-hydrogen"] {
+		t.Errorf("gemini-4-hydrogen should NOT be pruned (global protected)!")
+	}
+
+	// custom-pinned-model must be KEPT (pinned: true)!
+	if prunedMap["custom-pinned-model"] {
+		t.Errorf("custom-pinned-model should NOT be pruned (pinned: true)!")
+	}
+
+	// Verify remaining models in memory
+	remaining := make(map[string]bool)
+	for _, m := range h.cfg.OpenAICompatibility[0].Models {
+		remaining[m.Name] = true
+	}
+	if remaining["step-5-unrestricted"] || remaining["step-3.7-unrestricted"] || remaining["deepseek-unrestricted"] {
+		t.Errorf("dead unrestricted models still present in config: %v", remaining)
+	}
+	if !remaining["gemini-4-hydrogen"] {
+		t.Errorf("gemini-4-hydrogen missing from config")
+	}
+	if !remaining["custom-pinned-model"] {
+		t.Errorf("custom-pinned-model missing from config")
+	}
+}
+
+func TestImportModels_CloudflareUUIDVsNameResolution(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Cloudflare returns result array with UUID id and @cf name
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"result": []map[string]any{
+				{
+					"id":   "f9f2250b-1048-4a52-9910-d0bf976616a1",
+					"name": "@cf/openai/gpt-oss-120b",
+				},
+				{
+					"id":   "fe8904cf-e20e-4884-b829-ed7cec0a01cb",
+					"name": "@cf/pipecat-ai/smart-turn-v2",
+				},
+			},
+		})
+	}))
+	defer upstream.Close()
+
+	initial := `openai-compatibility:
+  - name: cloudflare-ai
+    base-url: "` + upstream.URL + `/ai/v1"
+    models: []
+`
+	h := policiesTestHandler(t, initial)
+
+	resp := performJSON(h, http.MethodPost, "/openai-compatibility/cloudflare-ai/import-models", nil)
+	if resp.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", resp.Code, resp.Body.String())
+	}
+
+	models := h.cfg.OpenAICompatibility[0].Models
+	if len(models) != 2 {
+		t.Fatalf("expected 2 models, got %d", len(models))
+	}
+
+	// Ensure models were registered with their @cf/ names, NOT UUIDs!
+	expected := map[string]bool{
+		"@cf/openai/gpt-oss-120b":      false,
+		"@cf/pipecat-ai/smart-turn-v2": false,
+	}
+	for _, m := range models {
+		if strings.Contains(m.Name, "-") && len(m.Name) == 36 && !strings.HasPrefix(m.Name, "@") {
+			t.Errorf("model registered with raw UUID instead of name: %s", m.Name)
+		}
+		if _, ok := expected[m.Name]; ok {
+			expected[m.Name] = true
+		}
+	}
+	for k, found := range expected {
+		if !found {
+			t.Errorf("expected model %s not found in registered models", k)
+		}
+	}
+}

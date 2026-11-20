@@ -88,6 +88,15 @@ func TestGetStaticModelDefinitionsByChannelSupportsKimiAndKimiAI(t *testing.T) {
 	}
 }
 
+func TestGetStaticModelDefinitionsByChannelSupportsDeepSeekWeb(t *testing.T) {
+	for _, channel := range []string{"deepseek-web", "ds-web"} {
+		models := GetStaticModelDefinitionsByChannel(channel)
+		if len(models) == 0 {
+			t.Fatalf("GetStaticModelDefinitionsByChannel(%s) returned no models", channel)
+		}
+	}
+}
+
 func TestModelOverrideHeadersFromEmbeddedModels(t *testing.T) {
 	const wantUA = "codex-tui/0.154.0 (Mac OS 26.5.2; arm64) iTerm.app/3.6.11 (codex-tui; 0.154.0)"
 	got := ModelOverrideHeaders("gpt-5.6-luna")
@@ -318,7 +327,7 @@ func TestStaticCatalogIncludesReconciledEntries(t *testing.T) {
 	// gemini-3.6-flash-high, gemini-3.7-flash-high, and gemini-pro-agent were
 	// retired from the catalog; the surviving reconciled entries are asserted
 	// instead so a genuine catalog regression still fails this test.
-	for _, id := range []string{"claude-opus-4-6-thinking", "gemini-3.6-flash-tiered", "gemini-3.7-flash-tiered", "gemini-3.8-flash-high", "gpt-oss-120b-medium"} {
+	for _, id := range []string{"claude-opus-4-6-thinking", "gemini-3.6-flash-tiered", "gemini-3.7-flash-tiered", "gemini-3.8-flash-high", "gemini-3.8-flash-low", "gemini-3.8-flash-medium", "gpt-oss-120b-medium"} {
 		info := LookupStaticModelInfo(id)
 		if info == nil {
 			t.Fatalf("antigravity entry %q not found in static catalog", id)

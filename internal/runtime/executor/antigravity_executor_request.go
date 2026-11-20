@@ -39,7 +39,7 @@ func (e *AntigravityExecutor) buildRequestDoc(ctx context.Context, auth *cliprox
 
 	base := strings.TrimSuffix(baseURL, "/")
 	if base == "" {
-		base = resolveAntigravityRequestBaseURL(auth)
+		base = resolveAntigravityRequestBaseURL(auth, modelName)
 	}
 	path := antigravityGeneratePath
 	if stream {
@@ -648,9 +648,13 @@ func antigravityRequestNeedsSchemaSanitizationDoc(doc *ojson.Doc) bool {
 
 // resolveAntigravityRequestBaseURL selects one request endpoint without cross-tier fallback.
 // Consumer credentials default to daily; enterprise/GCP credentials can set base_url explicitly.
-func resolveAntigravityRequestBaseURL(auth *cliproxyauth.Auth) string {
+// Gemini 4 models (Argon, Hydrogen, Carbon) route to production cloudcode-pa.
+func resolveAntigravityRequestBaseURL(auth *cliproxyauth.Auth, modelNames ...string) string {
 	if base := resolveCustomAntigravityBaseURL(auth); base != "" {
 		return base
+	}
+	if len(modelNames) > 0 && strings.HasPrefix(strings.ToLower(strings.TrimSpace(modelNames[0])), "gemini-4-") {
+		return antigravityBaseURLProd
 	}
 	return antigravityBaseURLDaily
 }
@@ -738,12 +742,11 @@ func geminiToAntigravityDoc(doc *ojson.Doc, modelName string, projectID string, 
 
 	isImageModel := strings.Contains(modelName, "image")
 	reqType := strings.TrimSpace(doc.Get("requestType").String())
-	if reqType == "" {
-		if isImageModel {
-			reqType = "image_gen"
-		} else {
-			reqType = "agent"
-		}
+	if reqType == "agent" {
+		_ = doc.Delete("requestType")
+		reqType = ""
+	} else if reqType == "" && isImageModel {
+		reqType = "image_gen"
 		_ = doc.Set("requestType", reqType)
 	}
 

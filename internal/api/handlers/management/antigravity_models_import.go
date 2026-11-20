@@ -111,7 +111,7 @@ func (h *Handler) ImportAntigravityModels(c *gin.Context) {
 
 			for modelID, upstream := range parsed.Models {
 				modelID = strings.TrimSpace(modelID)
-				if modelID == "" || isInternalAntigravityModelID(modelID) {
+				if modelID == "" || isInternalAntigravityModelID(modelID) || strings.HasSuffix(strings.ToLower(modelID), "-disabled") {
 					continue
 				}
 				key := strings.ToLower(modelID)

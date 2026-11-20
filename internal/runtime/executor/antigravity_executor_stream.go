@@ -98,6 +98,7 @@ func (e *AntigravityExecutor) ExecuteStream(ctx context.Context, auth *cliproxya
 	finalize := helps.NewPayloadFinalizer(e.cfg, e.Identifier(), baseModel, "antigravity", "request", originalTranslated, req, opts)
 	ctx = helps.WithPayloadFinalizer(ctx, finalize)
 	e.obfuscateSensitiveWordsDoc(doc)
+	_ = relocateAntigravityClientSystemPrompt(doc, from, baseModel)
 	if modified := e.injectSystemInstruction(ctx, opts, baseModel, doc.Bytes()); len(modified) > 0 {
 		doc = ojson.NewDoc(modified)
 	}
@@ -106,7 +107,7 @@ func (e *AntigravityExecutor) ExecuteStream(ctx context.Context, auth *cliproxya
 
 	useCredits := cliproxyauth.AntigravityCreditsRequested(ctx) && antigravityCreditsRetryEnabled(e.cfg)
 
-	baseURL := resolveAntigravityRequestBaseURL(auth)
+	baseURL := resolveAntigravityRequestBaseURL(auth, baseModel)
 	httpClient := newAntigravityHTTPClient(ctx, e.cfg, auth, 0)
 	httpClient = reporter.TrackHTTPClient(httpClient)
 

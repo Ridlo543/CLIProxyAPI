@@ -118,6 +118,22 @@ func (h *OpenAIAPIHandler) OpenAIModels(c *gin.Context) {
 				filteredModel["context_length"] = maxCtx
 				filteredModel["context_window"] = maxCtx
 			}
+		} else if modelType, _ := model["type"].(string); strings.EqualFold(modelType, "openai") {
+			if modelID, _ := model["id"].(string); modelID != "" {
+				windows, ok := registry.CodexClientModelContextWindows(modelID)
+				if !ok {
+					if _, suffix, found := strings.Cut(modelID, "/"); found {
+						windows, ok = registry.CodexClientModelContextWindows(suffix)
+					}
+				}
+				if ok && windows.MaxContextWindow > 0 {
+					filteredModel["max_context_length"] = windows.MaxContextWindow
+					if _, exists := filteredModel["context_length"]; !exists {
+						filteredModel["context_length"] = windows.ContextWindow
+						filteredModel["context_window"] = windows.ContextWindow
+					}
+				}
+			}
 		}
 		if maxTok, exists := model["max_tokens"]; exists {
 			filteredModel["max_tokens"] = maxTok
@@ -247,6 +263,7 @@ func shouldTreatAsResponsesFormat(rawJSON []byte) bool {
 	}
 	return fields[1].Exists() || fields[2].Exists()
 }
+
 // Completions handles the /v1/completions endpoint.
 // It determines whether the request is for a streaming or non-streaming response
 // and calls the appropriate handler based on the model provider.

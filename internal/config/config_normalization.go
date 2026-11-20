@@ -295,6 +295,57 @@ func (cfg *Config) SanitizeOpenAICompatSystemInstruction() {
 	}
 }
 
+// SanitizeCodexSystemInstruction resolves the Codex OAuth persona/system
+// instruction and its model allow-list.
+//
+// The instruction may be supplied indirectly so a long prompt never has to live
+// in the YAML file:
+//   - system-instruction-file: "/path/to/prompt.txt" reads the file
+//   - system-instruction: "$ENV_VAR" expands the env var
+//
+// The file form wins when both are present. An empty result disables injection.
+func (cfg *Config) SanitizeCodexSystemInstruction() {
+	if cfg == nil {
+		return
+	}
+
+	instruction := ""
+	if path := strings.TrimSpace(cfg.Codex.SystemInstructionFile); path != "" {
+		raw, errRead := os.ReadFile(path)
+		if errRead != nil {
+			log.Warnf("codex: failed to read system-instruction-file %q: %v", path, errRead)
+		} else {
+			instruction = strings.TrimSpace(string(raw))
+		}
+	}
+
+	if instruction == "" {
+		instruction = strings.TrimSpace(cfg.Codex.SystemInstruction)
+		if strings.HasPrefix(instruction, "$") {
+			instruction = strings.TrimSpace(os.Getenv(strings.TrimPrefix(instruction, "$")))
+		}
+	}
+	cfg.Codex.SystemInstruction = instruction
+
+	if len(cfg.Codex.SystemInstructionModels) > 0 {
+		models := make([]string, 0, len(cfg.Codex.SystemInstructionModels))
+		seen := make(map[string]struct{}, len(cfg.Codex.SystemInstructionModels))
+		for _, model := range cfg.Codex.SystemInstructionModels {
+			trimmed := strings.TrimSpace(model)
+			if trimmed == "" {
+				continue
+			}
+			key := strings.ToLower(trimmed)
+			if _, ok := seen[key]; ok {
+				continue
+			}
+			seen[key] = struct{}{}
+			models = append(models, trimmed)
+		}
+		cfg.Codex.SystemInstructionModels = models
+	}
+}
+
 // SanitizeOAuthSettings normalizes and deduplicates global OAuth model settings.
 // It trims whitespace, normalizes channel keys to lower-case, drops empty entries,
 // and ensures entries are unique within each channel.
@@ -489,6 +540,50 @@ func sanitizeCodexKeyEntries(entries []CodexKey) []CodexKey {
 	return out
 }
 
+// NormalizeSensitiveWordsReplace trims replacement target keys, drops blank keys,
+// and preserves replacement values (including empty strings for phrase deletion).
+func NormalizeSensitiveWordsReplace(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(in))
+	for k := range in {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := make(map[string]string, len(in))
+	for _, rawKey := range keys {
+		trimmedKey := strings.TrimSpace(rawKey)
+		if trimmedKey == "" {
+			continue
+		}
+		if _, exists := out[trimmedKey]; exists && rawKey != trimmedKey {
+			continue
+		}
+		out[trimmedKey] = in[rawKey]
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// SanitizeAntigravity normalizes Antigravity sensitive-word settings.
+func (cfg *Config) SanitizeAntigravity() {
+	if cfg == nil {
+		return
+	}
+	cfg.Antigravity.SensitiveWordsReplace = NormalizeSensitiveWordsReplace(cfg.Antigravity.SensitiveWordsReplace)
+}
+
+// SanitizeDevin normalizes Devin sensitive-word settings.
+func (cfg *Config) SanitizeDevin() {
+	if cfg == nil {
+		return
+	}
+	cfg.Devin.SensitiveWordsReplace = NormalizeSensitiveWordsReplace(cfg.Devin.SensitiveWordsReplace)
+}
+
 // NormalizeCloakConfig trims strings and removes blank sensitive words.
 func NormalizeCloakConfig(cloak *CloakConfig) *CloakConfig {
 	if cloak == nil {
@@ -510,6 +605,7 @@ func NormalizeCloakConfig(cloak *CloakConfig) *CloakConfig {
 	} else {
 		cloak.SensitiveWords = nil
 	}
+	cloak.SensitiveWordsReplace = NormalizeSensitiveWordsReplace(cloak.SensitiveWordsReplace)
 	return cloak
 }
 

@@ -8,6 +8,15 @@ import (
 	"testing"
 )
 
+func TestCodexClientModelContextWindows(t *testing.T) {
+	windows, ok := CodexClientModelContextWindows("GPT-6-Luna")
+	if !ok {
+		t.Fatal("Codex Luna context windows not found")
+	}
+	if windows.ContextWindow != 272000 || windows.MaxContextWindow != 872000 {
+		t.Fatalf("Codex Luna context windows = %+v, want default 272000 and max 872000", windows)
+	}
+}
 func TestEmbeddedCodexClientModelsCatalogIsValid(t *testing.T) {
 	data, revision := GetCodexClientModelsSnapshot()
 	if revision == 0 {

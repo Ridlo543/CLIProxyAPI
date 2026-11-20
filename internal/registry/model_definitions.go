@@ -90,7 +90,154 @@ func GetKimiModels() []*ModelInfo {
 
 // GetAntigravityModels returns the standard Antigravity model definitions.
 func GetAntigravityModels() []*ModelInfo {
-	return cloneModelInfos(getModels().Antigravity)
+	return WithAntigravityBuiltins(cloneModelInfos(getModels().Antigravity))
+}
+
+var staticDeepSeekWebModels = []*ModelInfo{
+	{
+		ID:                  "deepseek-v4-pro",
+		Type:                "deepseek-web",
+		OwnedBy:             "deepseek",
+		DisplayName:         "DeepSeek V4 Pro",
+		ContextLength:       131072,
+		MaxCompletionTokens: 8192,
+	},
+	{
+		ID:                  "deepseek-v4-pro-think",
+		Type:                "deepseek-web",
+		OwnedBy:             "deepseek",
+		DisplayName:         "DeepSeek V4 Pro Think",
+		ContextLength:       131072,
+		MaxCompletionTokens: 65536,
+		Thinking: &ThinkingSupport{
+			Levels: []string{"medium", "high", "max"},
+		},
+	},
+	{
+		ID:                  "deepseek-v4-pro-search",
+		Type:                "deepseek-web",
+		OwnedBy:             "deepseek",
+		DisplayName:         "DeepSeek V4 Pro Search",
+		ContextLength:       131072,
+		MaxCompletionTokens: 8192,
+		SupportsWebSearch:   true,
+	},
+	{
+		ID:                  "deepseek-v4-pro-think-search",
+		Type:                "deepseek-web",
+		OwnedBy:             "deepseek",
+		DisplayName:         "DeepSeek V4 Pro Think+Search",
+		ContextLength:       131072,
+		MaxCompletionTokens: 65536,
+		SupportsWebSearch:   true,
+		Thinking: &ThinkingSupport{
+			Levels: []string{"medium", "high", "max"},
+		},
+	},
+	{
+		ID:                  "deepseek-v4-flash",
+		Type:                "deepseek-web",
+		OwnedBy:             "deepseek",
+		DisplayName:         "DeepSeek V4 Flash",
+		ContextLength:       131072,
+		MaxCompletionTokens: 8192,
+	},
+	{
+		ID:                  "deepseek-v4-flash-think",
+		Type:                "deepseek-web",
+		OwnedBy:             "deepseek",
+		DisplayName:         "DeepSeek V4 Flash Think",
+		ContextLength:       131072,
+		MaxCompletionTokens: 65536,
+		Thinking: &ThinkingSupport{
+			Levels: []string{"medium", "high", "max"},
+		},
+	},
+	{
+		ID:                  "deepseek-v4-flash-search",
+		Type:                "deepseek-web",
+		OwnedBy:             "deepseek",
+		DisplayName:         "DeepSeek V4 Flash Search",
+		ContextLength:       131072,
+		MaxCompletionTokens: 8192,
+		SupportsWebSearch:   true,
+	},
+	{
+		ID:                  "deepseek-v4-flash-think-search",
+		Type:                "deepseek-web",
+		OwnedBy:             "deepseek",
+		DisplayName:         "DeepSeek V4 Flash Think+Search",
+		ContextLength:       131072,
+		MaxCompletionTokens: 65536,
+		SupportsWebSearch:   true,
+		Thinking: &ThinkingSupport{
+			Levels: []string{"medium", "high", "max"},
+		},
+	},
+	{
+		ID:                  "deepseek-chat",
+		Type:                "deepseek-web",
+		OwnedBy:             "deepseek",
+		DisplayName:         "DeepSeek Chat",
+		ContextLength:       65536,
+		MaxCompletionTokens: 8192,
+	},
+	{
+		ID:                  "deepseek-reasoner",
+		Type:                "deepseek-web",
+		OwnedBy:             "deepseek",
+		DisplayName:         "DeepSeek Reasoner",
+		ContextLength:       65536,
+		MaxCompletionTokens: 65536,
+		Thinking: &ThinkingSupport{
+			Levels: []string{"medium", "high", "max"},
+		},
+	},
+	{
+		ID:                  "DeepSeek-R1",
+		Type:                "deepseek-web",
+		OwnedBy:             "deepseek",
+		DisplayName:         "DeepSeek R1",
+		ContextLength:       65536,
+		MaxCompletionTokens: 65536,
+		Thinking: &ThinkingSupport{
+			Levels: []string{"medium", "high", "max"},
+		},
+	},
+	{
+		ID:                  "DeepSeek-R1-Search",
+		Type:                "deepseek-web",
+		OwnedBy:             "deepseek",
+		DisplayName:         "DeepSeek R1 Search",
+		ContextLength:       65536,
+		MaxCompletionTokens: 65536,
+		SupportsWebSearch:   true,
+		Thinking: &ThinkingSupport{
+			Levels: []string{"medium", "high", "max"},
+		},
+	},
+	{
+		ID:                  "DeepSeek-V3.2",
+		Type:                "deepseek-web",
+		OwnedBy:             "deepseek",
+		DisplayName:         "DeepSeek V3.2",
+		ContextLength:       65536,
+		MaxCompletionTokens: 8192,
+	},
+	{
+		ID:                  "DeepSeek-Search",
+		Type:                "deepseek-web",
+		OwnedBy:             "deepseek",
+		DisplayName:         "DeepSeek Search",
+		ContextLength:       65536,
+		MaxCompletionTokens: 8192,
+		SupportsWebSearch:   true,
+	},
+}
+
+// GetDeepSeekWebModels returns model definitions for DeepSeek Web.
+func GetDeepSeekWebModels() []*ModelInfo {
+	return cloneModelInfos(staticDeepSeekWebModels)
 }
 
 var staticDevinModels = []*ModelInfo{
@@ -268,6 +415,257 @@ func WithCodexBuiltins(models []*ModelInfo) []*ModelInfo {
 // that should not depend on remote models.json updates.
 func WithXAIBuiltins(models []*ModelInfo) []*ModelInfo {
 	return upsertModelInfos(models, xaiBuiltinImageModelInfo(), xaiBuiltinImageQualityModelInfo(), xaiBuiltinImage20ModelInfo(), xaiBuiltinVideoModelInfo(), xaiBuiltinVideo15ModelInfo(), xaiBuiltinVideo15PreviewModelInfo(), xaiBuiltinVideo15LiteModelInfo(), xaiBuiltinSpeechModelInfo(), xaiBuiltinSpeechVoiceModelInfo())
+}
+
+// WithAntigravityBuiltins injects hard-coded Antigravity model definitions (such as
+// gemini-3.8-flash-low and gemini-3.8-flash-medium) that should not depend on remote
+// models.json updates.
+func WithAntigravityBuiltins(models []*ModelInfo) []*ModelInfo {
+	return upsertModelInfos(models,
+		antigravityBuiltinGemini38FlashLowModelInfo(),
+		antigravityBuiltinGemini38FlashMediumModelInfo(),
+		antigravityBuiltinGemini4HydrogenHighModelInfo(),
+		antigravityBuiltinGemini4HydrogenXhighModelInfo(),
+		antigravityBuiltinGemini4HydrogenMediumModelInfo(),
+		antigravityBuiltinGemini4HydrogenLowModelInfo(),
+		antigravityBuiltinGemini4ArgonHighModelInfo(),
+		antigravityBuiltinGemini4ArgonMediumModelInfo(),
+		antigravityBuiltinGemini4ArgonLowModelInfo(),
+	)
+}
+
+func antigravityBuiltinGemini38FlashLowModelInfo() *ModelInfo {
+	return &ModelInfo{
+		ID:                    "gemini-3.8-flash-low",
+		Object:                "model",
+		OwnedBy:               "antigravity",
+		Type:                  "antigravity",
+		DisplayName:           "Gemini 3.8 Flash (Low)",
+		Name:                  "gemini-3.8-flash-low",
+		Description:           "Gemini 3.8 Flash (Low)",
+		ContextLength:         1048576,
+		MaxCompletionTokens:   65536,
+		SupportsWebSearch:     true,
+		Thinking: &ThinkingSupport{
+			Min:            1,
+			Max:            65535,
+			DynamicAllowed: true,
+			Levels:         []string{"low", "medium", "high"},
+		},
+		SupportedInputModalities:  []string{"text", "image", "audio", "video"},
+		SupportedOutputModalities: []string{"text"},
+		NativeCapabilities: &NativeCapabilities{
+			WebSearch: boolPointer(true),
+		},
+	}
+}
+
+func antigravityBuiltinGemini38FlashMediumModelInfo() *ModelInfo {
+	return &ModelInfo{
+		ID:                    "gemini-3.8-flash-medium",
+		Object:                "model",
+		OwnedBy:               "antigravity",
+		Type:                  "antigravity",
+		DisplayName:           "Gemini 3.8 Flash (Medium)",
+		Name:                  "gemini-3.8-flash-medium",
+		Description:           "Gemini 3.8 Flash (Medium)",
+		ContextLength:         1048576,
+		MaxCompletionTokens:   65536,
+		SupportsWebSearch:     true,
+		Thinking: &ThinkingSupport{
+			Min:            1,
+			Max:            65535,
+			DynamicAllowed: true,
+			Levels:         []string{"low", "medium", "high"},
+		},
+		SupportedInputModalities:  []string{"text", "image", "audio", "video"},
+		SupportedOutputModalities: []string{"text"},
+		NativeCapabilities: &NativeCapabilities{
+			WebSearch: boolPointer(true),
+		},
+	}
+}
+
+func antigravityBuiltinGemini4HydrogenHighModelInfo() *ModelInfo {
+	return &ModelInfo{
+		ID:                  "gemini-4-hydrogen-high",
+		Object:              "model",
+		OwnedBy:             "antigravity",
+		Type:                "antigravity",
+		DisplayName:         "Gemini 4 Hydrogen (High)",
+		Name:                "gemini-4-hydrogen-high",
+		Description:         "Gemini 4 Hydrogen (High)",
+		ContextLength:       1048576,
+		MaxCompletionTokens: 262144,
+		SupportsWebSearch:   true,
+		Thinking: &ThinkingSupport{
+			Min:            1,
+			Max:            65535,
+			DynamicAllowed: true,
+			Levels:         []string{"low", "medium", "high", "xhigh"},
+		},
+		SupportedInputModalities:  []string{"text", "image", "audio", "video"},
+		SupportedOutputModalities: []string{"text"},
+		NativeCapabilities: &NativeCapabilities{
+			WebSearch: boolPointer(true),
+		},
+	}
+}
+
+func antigravityBuiltinGemini4HydrogenXhighModelInfo() *ModelInfo {
+	return &ModelInfo{
+		ID:                  "gemini-4-hydrogen-xhigh",
+		Object:              "model",
+		OwnedBy:             "antigravity",
+		Type:                "antigravity",
+		DisplayName:         "Gemini 4 Hydrogen (Extra High)",
+		Name:                "gemini-4-hydrogen-xhigh",
+		Description:         "Gemini 4 Hydrogen (Extra High)",
+		ContextLength:       1048576,
+		MaxCompletionTokens: 262144,
+		SupportsWebSearch:   true,
+		Thinking: &ThinkingSupport{
+			Min:            1,
+			Max:            65535,
+			DynamicAllowed: true,
+			Levels:         []string{"low", "medium", "high", "xhigh"},
+		},
+		SupportedInputModalities:  []string{"text", "image", "audio", "video"},
+		SupportedOutputModalities: []string{"text"},
+		NativeCapabilities: &NativeCapabilities{
+			WebSearch: boolPointer(true),
+		},
+	}
+}
+
+func antigravityBuiltinGemini4HydrogenMediumModelInfo() *ModelInfo {
+	return &ModelInfo{
+		ID:                  "gemini-4-hydrogen-medium",
+		Object:              "model",
+		OwnedBy:             "antigravity",
+		Type:                "antigravity",
+		DisplayName:         "Gemini 4 Hydrogen (Medium)",
+		Name:                "gemini-4-hydrogen-medium",
+		Description:         "Gemini 4 Hydrogen (Medium)",
+		ContextLength:       1048576,
+		MaxCompletionTokens: 262144,
+		SupportsWebSearch:   true,
+		Thinking: &ThinkingSupport{
+			Min:            1,
+			Max:            65535,
+			DynamicAllowed: true,
+			Levels:         []string{"low", "medium", "high", "xhigh"},
+		},
+		SupportedInputModalities:  []string{"text", "image", "audio", "video"},
+		SupportedOutputModalities: []string{"text"},
+		NativeCapabilities: &NativeCapabilities{
+			WebSearch: boolPointer(true),
+		},
+	}
+}
+
+func antigravityBuiltinGemini4HydrogenLowModelInfo() *ModelInfo {
+	return &ModelInfo{
+		ID:                  "gemini-4-hydrogen-low",
+		Object:              "model",
+		OwnedBy:             "antigravity",
+		Type:                "antigravity",
+		DisplayName:         "Gemini 4 Hydrogen (Low)",
+		Name:                "gemini-4-hydrogen-low",
+		Description:         "Gemini 4 Hydrogen (Low)",
+		ContextLength:       1048576,
+		MaxCompletionTokens: 262144,
+		SupportsWebSearch:   true,
+		Thinking: &ThinkingSupport{
+			Min:            1,
+			Max:            65535,
+			DynamicAllowed: true,
+			Levels:         []string{"low", "medium", "high", "xhigh"},
+		},
+		SupportedInputModalities:  []string{"text", "image", "audio", "video"},
+		SupportedOutputModalities: []string{"text"},
+		NativeCapabilities: &NativeCapabilities{
+			WebSearch: boolPointer(true),
+		},
+	}
+}
+
+func antigravityBuiltinGemini4ArgonHighModelInfo() *ModelInfo {
+	return &ModelInfo{
+		ID:                  "gemini-4-argon-high",
+		Object:              "model",
+		OwnedBy:             "antigravity",
+		Type:                "antigravity",
+		DisplayName:         "Gemini 4 Argon",
+		Name:                "gemini-4-argon-high",
+		Description:         "Gemini 4 Argon (High)",
+		ContextLength:       1048576,
+		MaxCompletionTokens: 1048576,
+		SupportsWebSearch:   true,
+		Thinking: &ThinkingSupport{
+			Min:            1,
+			Max:            65535,
+			DynamicAllowed: true,
+			Levels:         []string{"low", "medium", "high"},
+		},
+		SupportedInputModalities:  []string{"text", "image", "audio", "video"},
+		SupportedOutputModalities: []string{"text"},
+		NativeCapabilities: &NativeCapabilities{
+			WebSearch: boolPointer(true),
+		},
+	}
+}
+
+func antigravityBuiltinGemini4ArgonMediumModelInfo() *ModelInfo {
+	return &ModelInfo{
+		ID:                  "gemini-4-argon-medium",
+		Object:              "model",
+		OwnedBy:             "antigravity",
+		Type:                "antigravity",
+		DisplayName:         "Gemini 4 Argon (Medium)",
+		Name:                "gemini-4-argon-medium",
+		Description:         "Gemini 4 Argon (Medium)",
+		ContextLength:       1048576,
+		MaxCompletionTokens: 1048576,
+		SupportsWebSearch:   true,
+		Thinking: &ThinkingSupport{
+			Min:            1,
+			Max:            65535,
+			DynamicAllowed: true,
+			Levels:         []string{"low", "medium", "high"},
+		},
+		SupportedInputModalities:  []string{"text", "image", "audio", "video"},
+		SupportedOutputModalities: []string{"text"},
+		NativeCapabilities: &NativeCapabilities{
+			WebSearch: boolPointer(true),
+		},
+	}
+}
+
+func antigravityBuiltinGemini4ArgonLowModelInfo() *ModelInfo {
+	return &ModelInfo{
+		ID:                  "gemini-4-argon-low",
+		Object:              "model",
+		OwnedBy:             "antigravity",
+		Type:                "antigravity",
+		DisplayName:         "Gemini 4 Argon (Low)",
+		Name:                "gemini-4-argon-low",
+		Description:         "Gemini 4 Argon (Low)",
+		ContextLength:       1048576,
+		MaxCompletionTokens: 1048576,
+		SupportsWebSearch:   true,
+		Thinking: &ThinkingSupport{
+			Min:            1,
+			Max:            65535,
+			DynamicAllowed: true,
+			Levels:         []string{"low", "medium", "high"},
+		},
+		SupportedInputModalities:  []string{"text", "image", "audio", "video"},
+		SupportedOutputModalities: []string{"text"},
+		NativeCapabilities: &NativeCapabilities{
+			WebSearch: boolPointer(true),
+		},
+	}
 }
 
 func normalizeAntigravityCapabilityModelID(modelID string) string {
@@ -591,6 +989,8 @@ func GetStaticModelDefinitionsByChannel(channel string) []*ModelInfo {
 		return GetDevinModels()
 	case "meta", "muse":
 		return GetMetaModels()
+	case "deepseek-web", "ds-web":
+		return GetDeepSeekWebModels()
 	default:
 		return nil
 	}

@@ -265,6 +265,30 @@ func TestAntigravityBuildRequest_PreservesIndependentWebSearchRequestType(t *tes
 	}
 }
 
+func TestAntigravityBuildRequest_OmitsRequestTypeForStandardChatToAvoidFalse429(t *testing.T) {
+	body := buildRequestBodyFromRawPayload(t, "gemini-3.8-flash-high", []byte(`{
+		"request": {
+			"contents": [
+				{
+					"role": "user",
+					"parts": [{"text": "Hello"}]
+				}
+			]
+		}
+	}`))
+
+	if got, ok := body["requestType"]; ok && got != nil && got != "" {
+		t.Fatalf("requestType must be omitted for standard chat to avoid upstream false 429, got=%v", got)
+	}
+	if reqID, ok := body["requestId"].(string); !ok || !strings.HasPrefix(reqID, "agent-") {
+		t.Fatalf("requestId must still be set, got=%v", body["requestId"])
+	}
+	request, ok := body["request"].(map[string]any)
+	if !ok || request["sessionId"] == nil || request["sessionId"] == "" {
+		t.Fatalf("request.sessionId must still be set, got=%v", request["sessionId"])
+	}
+}
+
 func TestShouldResolveAntigravityWebSearchGroundingURLsRequiresTypedWebSearchAndSearchRequest(t *testing.T) {
 	original := []byte(`{"tools":[{"type":"web_search_20250305","name":"web_search"}]}`)
 	originalResponses := []byte(`{"tools":[{"type":"web_search"}]}`)

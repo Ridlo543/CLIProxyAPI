@@ -24,6 +24,7 @@ import (
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/combos"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
+	sdkhandlers "github.com/router-for-me/CLIProxyAPI/v8/sdk/api/handlers"
 )
 
 // combosChatWrapper intercepts /v1/chat/completions when the requested model
@@ -37,7 +38,7 @@ import (
 // pass straight through to the client.
 func (s *Server) combosChatWrapper(next gin.HandlerFunc) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		raw, err := io.ReadAll(c.Request.Body)
+		raw, err := sdkhandlers.ReadRequestBody(c)
 		if err != nil {
 			// Preserve the status the body limit implies: an oversized chunked
 			// request must surface as 413, not as a generic 400.
@@ -45,7 +46,7 @@ func (s *Server) combosChatWrapper(next gin.HandlerFunc) gin.HandlerFunc {
 			return
 		}
 		_ = c.Request.Body.Close()
-
+		c.Request.Header.Del("Content-Encoding")
 		model := gjson.GetBytes(raw, "model").String()
 		requiresVision := combos.RequestRequiresVision(raw)
 		requiresAudio := combos.RequestRequiresAudio(raw)

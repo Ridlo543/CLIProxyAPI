@@ -25,6 +25,24 @@ type codexClientModelsStore struct {
 	revision          uint64
 	responsesLiteMap  map[string]bool
 	thinkingLevelsMap map[string][]string
+	contextWindowsMap map[string]CodexClientContextWindows
+}
+
+// CodexClientContextWindows describes the standard and maximum context windows advertised to Codex clients.
+type CodexClientContextWindows struct {
+	ContextWindow    int
+	MaxContextWindow int
+}
+
+func CodexClientModelContextWindows(slug string) (CodexClientContextWindows, bool) {
+	slug = strings.ToLower(strings.TrimSpace(slug))
+	if slug == "" {
+		return CodexClientContextWindows{}, false
+	}
+	codexClientCatalogStore.mu.RLock()
+	defer codexClientCatalogStore.mu.RUnlock()
+	windows, ok := codexClientCatalogStore.contextWindowsMap[slug]
+	return windows, ok
 }
 
 var codexClientCatalogStore = &codexClientModelsStore{}
@@ -85,7 +103,7 @@ func CodexClientModelThinkingLevels(slug string) []string {
 }
 
 func loadCodexClientModelsFromBytes(data []byte, source string) (bool, error) {
-	responsesLiteMap, thinkingLevelsMap, err := parseAndValidateCodexClientModelsJSON(data)
+	responsesLiteMap, thinkingLevelsMap, contextWindowsMap, err := parseAndValidateCodexClientModelsJSON(data)
 	if err != nil {
 		return false, fmt.Errorf("%s: %w", source, err)
 	}
@@ -99,6 +117,7 @@ func loadCodexClientModelsFromBytes(data []byte, source string) (bool, error) {
 	codexClientCatalogStore.data = cloned
 	codexClientCatalogStore.responsesLiteMap = responsesLiteMap
 	codexClientCatalogStore.thinkingLevelsMap = thinkingLevelsMap
+	codexClientCatalogStore.contextWindowsMap = contextWindowsMap
 	codexClientCatalogStore.revision++
 	return true, nil
 }
@@ -106,36 +125,42 @@ func loadCodexClientModelsFromBytes(data []byte, source string) (bool, error) {
 // ValidateCodexClientModelsJSON validates the fields required to serve a
 // complete Codex client model catalog.
 func ValidateCodexClientModelsJSON(data []byte) error {
-	_, _, err := parseAndValidateCodexClientModelsJSON(data)
+	_, _, _, err := parseAndValidateCodexClientModelsJSON(data)
 	return err
 }
 
-func parseAndValidateCodexClientModelsJSON(data []byte) (map[string]bool, map[string][]string, error) {
+func parseAndValidateCodexClientModelsJSON(data []byte) (map[string]bool, map[string][]string, map[string]CodexClientContextWindows, error) {
 	var payload codexClientModelsPayload
 	if err := json.Unmarshal(data, &payload); err != nil {
-		return nil, nil, fmt.Errorf("decode Codex client model catalog: %w", err)
+		return nil, nil, nil, fmt.Errorf("decode Codex client model catalog: %w", err)
 	}
 	if len(payload.Models) == 0 {
-		return nil, nil, fmt.Errorf("Codex client model catalog has no models")
+		return nil, nil, nil, fmt.Errorf("Codex client model catalog has no models")
 	}
 
 	seen := make(map[string]struct{}, len(payload.Models))
 	responsesLiteMap := make(map[string]bool, len(payload.Models))
 	thinkingLevelsMap := make(map[string][]string, len(payload.Models))
+	contextWindowsMap := make(map[string]CodexClientContextWindows, len(payload.Models))
+
 	for i, model := range payload.Models {
 		slug, err := requiredCodexClientModelString(model, "slug")
 		if err != nil {
-			return nil, nil, fmt.Errorf("Codex client model catalog models[%d]: %w", i, err)
+			return nil, nil, nil, fmt.Errorf("Codex client model catalog models[%d]: %w", i, err)
 		}
 		if _, exists := seen[slug]; exists {
-			return nil, nil, fmt.Errorf("Codex client model catalog contains duplicate slug %q", slug)
+			return nil, nil, nil, fmt.Errorf("Codex client model catalog contains duplicate slug %q", slug)
 		}
 		seen[slug] = struct{}{}
 
 		if err = validateCodexClientModel(model); err != nil {
-			return nil, nil, fmt.Errorf("Codex client model catalog model %q: %w", slug, err)
+			return nil, nil, nil, fmt.Errorf("Codex client model catalog model %q: %w", slug, err)
 		}
 		lowerSlug := strings.ToLower(slug)
+		contextWindow, _ := requiredCodexClientModelInteger(model, "context_window", true)
+		maxContextWindow, _ := requiredCodexClientModelInteger(model, "max_context_window", true)
+		contextWindowsMap[lowerSlug] = CodexClientContextWindows{ContextWindow: int(contextWindow), MaxContextWindow: int(maxContextWindow)}
+
 		if lite, ok := model["use_responses_lite"].(bool); ok && lite {
 			responsesLiteMap[lowerSlug] = true
 		}
@@ -153,7 +178,7 @@ func parseAndValidateCodexClientModelsJSON(data []byte) (map[string]bool, map[st
 			}
 		}
 	}
-	return responsesLiteMap, thinkingLevelsMap, nil
+	return responsesLiteMap, thinkingLevelsMap, contextWindowsMap, nil
 }
 
 func validateCodexClientModel(model map[string]any) error {

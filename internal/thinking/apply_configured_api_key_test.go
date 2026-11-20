@@ -91,7 +91,7 @@ func TestApplyThinkingWithModelInfoForcedMaxCascadesDown(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ApplyThinkingWithModelInfo() error = %v", err)
 	}
-	if got := gjson.GetBytes(out, "reasoning_effort").String(); got != "high" {
+	if got := ojson.GetBytes(out, "reasoning_effort").String(); got != "high" {
 		t.Fatalf("reasoning_effort = %q, want high; body=%s", got, out)
 	}
 }
