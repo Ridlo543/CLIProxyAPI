@@ -203,6 +203,12 @@ func ConvertAntigravityResponseToOpenAI(_ context.Context, _ string, originalReq
 				if fcArgsResult := functionCallResult.Get("args"); fcArgsResult.Exists() {
 					_ = fcDoc.Set("function.arguments", fcArgsResult.Raw)
 				}
+				// Hand the native signature to the client in Gemini's OpenAI-compatible
+				// field so it is replayed on the next turn instead of depending on the
+				// server-side replay cache.
+				if sig := thoughtSignatureResult.String(); hasThoughtSignature && sig != antigravityFunctionThoughtSignature {
+					_ = fcDoc.Set("extra_content.google.thought_signature", sig)
+				}
 				_ = templateDoc.Set("choices.0.delta.role", "assistant")
 				_ = templateDoc.SetRawBytes("choices.0.delta.tool_calls.-1", fcDoc.Bytes())
 			} else if inlineDataResult.Exists() {

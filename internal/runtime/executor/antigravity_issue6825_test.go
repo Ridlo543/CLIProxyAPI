@@ -144,7 +144,11 @@ func (c *issue6825Conversation) callWithContext(ctx context.Context, payload []b
 				if index != len(calls) {
 					c.t.Fatalf("unexpected new tool index %d, want %d", index, len(calls))
 				}
-				calls = append(calls, map[string]any{"id": call.Get("id").String(), "type": "function", "function": map[string]string{"name": call.Get("function.name").String(), "arguments": call.Get("function.arguments").String()}})
+				aggregated := map[string]any{"id": call.Get("id").String(), "type": "function", "function": map[string]string{"name": call.Get("function.name").String(), "arguments": call.Get("function.arguments").String()}}
+				if extra := call.Get("extra_content"); extra.Exists() {
+					aggregated["extra_content"] = extra.Value()
+				}
+				calls = append(calls, aggregated)
 			}
 		}
 	}
@@ -296,6 +300,9 @@ func TestIssue6825PolicyReplayRejectsChangedContext(t *testing.T) {
 			}
 			assistant, _ := conversation.call([]byte(issue6825FirstRequest), opts, false, nil)
 			followupDoc := ojson.NewDoc(issue6825Followup(t, assistant))
+			// This guards the server-side replay cache, so model a client that does
+			// not round-trip the signature it was handed in extra_content.
+			_ = followupDoc.Delete("messages.1.tool_calls.0.extra_content")
 			_ = followupDoc.Set("tool_choice", "none")
 			switch change {
 			case "system":
@@ -319,6 +326,31 @@ func TestIssue6825PolicyReplayRejectsChangedContext(t *testing.T) {
 			}
 			if got := issue6825FirstToolSignature(t, second.body); got != want {
 				t.Errorf("historical signature after %s change = %q, want %q", change, got, want)
+			}
+		})
+	}
+}
+
+// A client that round-trips the signature it received must not depend on the
+// replay cache: the native signature has to reach upstream after the cache is
+// lost and after the system prompt changes between turns.
+func TestIssue6825ClientHeldSignatureSurvivesReplayCacheLoss(t *testing.T) {
+	for _, streaming := range []bool{false, true} {
+		t.Run(fmt.Sprintf("stream=%t", streaming), func(t *testing.T) {
+			signature := issue4959GeminiThoughtSignature()
+			conversation := newIssue6825Conversation(t, issue6825ToolResponse(signature, ""))
+			opts := cliproxyexecutor.Options{Stream: streaming, Headers: http.Header{"Session-Id": {t.Name()}}}
+			assistant, _ := conversation.call([]byte(issue6825FirstRequest), opts, false, nil)
+			if got := ojson.GetBytes(assistant, "tool_calls.0.extra_content.google.thought_signature").String(); got != signature {
+				t.Fatalf("client-visible signature = %q, want native signature; assistant=%s", got, assistant)
+			}
+			followupDoc := ojson.NewDoc(issue6825Followup(t, assistant))
+			messages := followupDoc.Get("messages").Raw
+			_ = followupDoc.SetRawBytes("messages", []byte(`[{"role":"system","content":"Different system instructions"},`+messages[1:]))
+			cache.ClearAntigravityReasoningReplayCache()
+			_, second := conversation.call(followupDoc.Bytes(), opts, false, nil)
+			if got := issue6825FirstToolSignature(t, second.body); got != signature {
+				t.Errorf("historical signature = %q, want client-held native signature", got)
 			}
 		})
 	}

@@ -274,6 +274,13 @@ func convertOpenAIRequestToAntigravity(modelName string, inputRawJSON []byte, _ 
 					}
 					toolCalls := make([]assistantToolCall, 0)
 					usedToolCallIDs := make(map[string]struct{})
+					hasClientSignature := false
+					for _, tc := range tcs.Array() {
+						if antigravityClientToolCallSignature(tc) != "" {
+							hasClientSignature = true
+							break
+						}
+					}
 					for _, tc := range tcs.Array() {
 						if tc.Get("type").String() != "function" {
 							continue
@@ -303,7 +310,14 @@ func convertOpenAIRequestToAntigravity(modelName string, inputRawJSON []byte, _ 
 						} else {
 							_ = partDoc.Set("functionCall.args.params", []byte(functionArgs))
 						}
-						_ = partDoc.Set("thoughtSignature", antigravityFunctionThoughtSignature)
+						// Replay the native signature the client returned. When the turn carries
+						// one, parallel calls without it stay unsigned like Gemini emits them;
+						// only fully unsigned history falls back to the validator bypass.
+						if sig := antigravityClientToolCallSignature(tc); sig != "" {
+							_ = partDoc.Set("thoughtSignature", sig)
+						} else if !hasClientSignature {
+							_ = partDoc.Set("thoughtSignature", antigravityFunctionThoughtSignature)
+						}
 						partItems = append(partItems, partDoc.Bytes())
 						toolCalls = append(toolCalls, assistantToolCall{
 							rawID: rawID,
@@ -480,6 +494,18 @@ func antigravityOpenAIInlineDataPart(mimeType, data string, snakeCase bool) []by
 	_ = partDoc.Set("inlineData.mimeType", mimeType)
 	_ = partDoc.Set("inlineData.data", data)
 	return partDoc.Bytes()
+}
+
+// antigravityClientToolCallSignature returns the native Gemini thought signature a
+// client replayed on an OpenAI tool call, either in Gemini's OpenAI-compatible
+// extra_content or on the function object. The validator bypass is not native.
+func antigravityClientToolCallSignature(tc ojson.Result) string {
+	for _, path := range []string{"extra_content.google.thought_signature", "extra_content.vertex.thought_signature", "function.thought_signature"} {
+		if sig := strings.TrimSpace(tc.Get(path).String()); sig != "" && sig != antigravityFunctionThoughtSignature {
+			return sig
+		}
+	}
+	return ""
 }
 
 func antigravityOpenAIContent(role string, parts [][]byte) []byte {
