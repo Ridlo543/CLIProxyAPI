@@ -2,7 +2,9 @@ package thinking_test
 
 import (
 	"bytes"
+	"strings"
 	"testing"
+	"unsafe"
 
 	"github.com/MoeForge/moego/ojson"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
@@ -494,5 +496,22 @@ func TestCrossMethodDocMutationsAndThinking(t *testing.T) {
 	out := doc.Bytes()
 	if ojson.GetBytesNoCopy(out, "extra").Exists() {
 		t.Fatalf("expected extra to be deleted in %s", string(out))
+	}
+}
+
+// The reasoning_effort label is kept in long-lived usage records, so it must not
+// point into the request payload buffer and pin the whole payload in memory.
+func TestReasoningEffortDoesNotAliasPayload(t *testing.T) {
+	for _, level := range []string{"high", "medium", "low"} {
+		body := []byte(`{"request":{"generationConfig":{"thinkingConfig":{"thinkingLevel":"` + level + `"}},"pad":"` + strings.Repeat("x", 4096) + `"}}`)
+		got := thinking.ExtractTranslatedReasoningEffort(body, "antigravity")
+		if got != level {
+			t.Fatalf("effort = %q, want %q", got, level)
+		}
+		start := uintptr(unsafe.Pointer(&body[0]))
+		ptr := uintptr(unsafe.Pointer(unsafe.StringData(got)))
+		if ptr >= start && ptr < start+uintptr(len(body)) {
+			t.Fatalf("effort %q aliases the payload buffer", got)
+		}
 	}
 }

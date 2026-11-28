@@ -847,7 +847,10 @@ func reasoningEffortFromConfig(config ThinkingConfig) string {
 	case ModeAuto:
 		return string(LevelAuto)
 	case ModeLevel:
-		return strings.ToLower(strings.TrimSpace(string(config.Level)))
+		// config.Level can alias the request payload buffer (zero-copy getters), and
+		// ToLower returns its input unchanged when already lowercase. The label is
+		// stored in long-lived usage records, so copy it to avoid pinning the payload.
+		return strings.Clone(strings.ToLower(strings.TrimSpace(string(config.Level))))
 	case ModeBudget:
 		level, ok := ConvertBudgetToLevel(config.Budget)
 		if !ok {
