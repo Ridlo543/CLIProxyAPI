@@ -330,7 +330,8 @@ func decideAntigravity429WithHeaders(body []byte, headers http.Header) antigravi
 	details := ojson.GetBytesNoCopy(body, "error.details")
 	if details.Exists() && details.IsArray() {
 		for _, detail := range details.Array() {
-			if detail.Get("@type").String() != "type.googleapis.com/google.rpc.ErrorInfo" {
+			detailType := detail.Get("@type").String()
+			if detailType != "" && detailType != "type.googleapis.com/google.rpc.ErrorInfo" {
 				continue
 			}
 			reason := strings.Clone(strings.TrimSpace(detail.Get("reason").String()))
@@ -709,9 +710,11 @@ func newAntigravityStatusErrWithHeaders(statusCode int, headers http.Header, bod
 		if retryAfter, parseErr := helps.ParseRetryDelayWithHeaders(headers, body, time.Now()); parseErr == nil && retryAfter != nil {
 			err.retryAfter = retryAfter
 		}
-		// Google answers a bare RESOURCE_EXHAUSTED for rejections unrelated to the
-		// credential's remaining allowance; those must not read as spent quota.
-		err.upstreamRateLimit = decideAntigravity429(body).kind == antigravity429DecisionSoftRetry
+		if statusCode == http.StatusTooManyRequests {
+			// Google answers a bare RESOURCE_EXHAUSTED for rejections unrelated to the
+			// credential's remaining allowance; those must not read as spent quota.
+			err.upstreamRateLimit = err.retryAfter == nil && decideAntigravity429WithHeaders(body, headers).kind == antigravity429DecisionSoftRetry
+		}
 	} else if statusCode == http.StatusUnauthorized {
 		err.credentialScoped = true
 	} else if statusCode == http.StatusForbidden {
@@ -722,13 +725,6 @@ func newAntigravityStatusErrWithHeaders(statusCode int, headers http.Header, bod
 			err.tosAppealURLText = violation.AppealURLText
 		} else if cliproxyauth.IsAntigravityValidationRequiredError(err) {
 			err.credentialScoped = true
-		}
-		if strings.Contains(string(body), "VALIDATION_REQUIRED") {
-			err.credentialScoped = true
-			if valURL := extractAntigravityValidationURL(body); valURL != "" {
-				log.Warnf("[AUTH] ⚠️ Antigravity VALIDATION REQUIRED - Verify at: %s", valURL)
-				err.msg = fmt.Sprintf("Verify your account to continue: %s", valURL)
-			}
 		}
 	}
 	return err

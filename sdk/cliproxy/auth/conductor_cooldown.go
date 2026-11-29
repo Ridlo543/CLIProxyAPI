@@ -24,7 +24,6 @@ import (
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/thinking"
 	cliproxyexecutor "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/executor"
-	log "github.com/sirupsen/logrus"
 )
 
 var quotaCooldownDisabled atomic.Bool
@@ -1090,10 +1089,6 @@ func clearCooldownStateForAuth(auth *Auth, now time.Time) bool {
 	} else if auth.Unavailable || !auth.NextRetryAfter.IsZero() || auth.Quota.Exceeded || !auth.Quota.NextRecoverAt.IsZero() {
 		auth.Unavailable = false
 		auth.NextRetryAfter = time.Time{}
-		auth.StatusMessage = ""
-		if auth.Attributes != nil {
-			delete(auth.Attributes, "validation_url")
-		}
 		applyCooldownFields(&auth.Quota, QuotaState{})
 		auth.UpdatedAt = now
 		changed = true
@@ -1937,20 +1932,6 @@ func (m *Manager) markResult(ctx context.Context, result Result) bool {
 							state.NextRetryAfter = now.Add(30 * time.Minute)
 						}
 						ownModelNonQuotaDeadline = state.NextRetryAfter
-					} else if isVerificationRequiredResultError(result.Error) {
-						if disableCooling {
-							state.NextRetryAfter = time.Time{}
-						} else {
-							state.NextRetryAfter = now.Add(24 * time.Hour)
-						}
-						state.StatusMessage = "verification_required"
-						state.Unavailable = true
-						auth.StatusMessage = "verification_required"
-						auth.Status = StatusError
-						auth.Unavailable = true
-						if !disableCooling {
-							auth.NextRetryAfter = now.Add(24 * time.Hour)
-						}
 					} else if !result.CredentialScope && isTransientRateLimitResultError(result.Error) && statusCode == http.StatusTooManyRequests {
 						// Transient per-turn capacity rejection (issue 7017): cool
 						// only the reporting model until the provider retry hint.
@@ -2491,7 +2472,7 @@ func (m *Manager) markResult(ctx context.Context, result Result) bool {
 		var targetModels []string
 		if !credentialScopedResult && modelKey != "" {
 			targetModels = append(targetModels, modelKey)
-			if routeKey := canonicalModelKey(result.RouteModel); routeKey != "" && routeKey != modelKey {
+			if routeKey := canonicalModelKey(result.RouteModel); routeKey != "" && !sameCanonicalModelKey(routeKey, modelKey) {
 				targetModels = append(targetModels, routeKey)
 			}
 		}
@@ -2640,7 +2621,7 @@ func modelStateLookupKey(auth *Auth, model string) string {
 
 func existingModelState(auth *Auth, model string) *ModelState {
 	model = canonicalModelKey(model)
-	if auth == nil || model == "" {
+	if auth == nil || model == "" || len(auth.ModelStates) == 0 {
 		return nil
 	}
 	if state, ok := auth.ModelStates[model]; ok && state != nil {
@@ -2904,7 +2885,7 @@ func (m *Manager) registryModelsForAuthAndModel(auth *Auth, authID, modelKey str
 		return nil
 	}
 
-	targetCanonical := canonicalModelKey(modelKey)
+	targetCanonical := canonicalModelLookupKey(modelKey)
 	supportedModels := registry.GetGlobalRegistry().GetModelsForClient(authID)
 	if len(supportedModels) == 0 {
 		return nil
@@ -2925,7 +2906,7 @@ func (m *Manager) registryModelsForAuthAndModel(auth *Auth, authID, modelKey str
 		if stateKey == "" {
 			stateKey = canonicalModelKey(regModelID)
 		}
-		if stateKey == targetCanonical {
+		if canonicalModelLookupKey(stateKey) == targetCanonical {
 			if _, exists := seen[regModelID]; !exists {
 				seen[regModelID] = struct{}{}
 				out = append(out, regModelID)
@@ -3304,8 +3285,13 @@ func errorCodeFromError(err error) string {
 }
 
 func isRequestScopedError(err error) bool {
-	if err == nil {
+	if err == nil || isCredentialScopedError(err) {
 		return false
+	}
+	// A preserved terminal response belongs to this request unless the executor
+	// explicitly classifies the rejection as safe to retry on another credential.
+	if isRequestTerminatedError(err) {
+		return true
 	}
 	requestErr, ok := errors.AsType[cliproxyexecutor.RequestScopedError](err)
 	return ok && requestErr != nil && requestErr.IsRequestScoped()
@@ -3315,7 +3301,7 @@ func isRequestScopedError(err error) bool {
 // upstream streams that ended without a terminal frame. Unlike a received
 // HTTP refusal, the generation was already submitted upstream.
 func isStreamTruncatedError(err error) bool {
-	if err == nil {
+	if err == nil || isCredentialScopedError(err) {
 		return false
 	}
 	truncatedErr, ok := errors.AsType[cliproxyexecutor.StreamTruncatedError](err)
@@ -3371,6 +3357,9 @@ func resultErrorFromError(err error) *Error {
 	}
 	switch {
 	case isCredentialScopedError(err):
+		// A credential-scoped failure always stays on the credential quota path;
+		// normalize conflicting model-only or cooldown-skipping codes so MarkResult
+		// cannot downgrade whole-credential exhaustion.
 		switch strings.ToLower(strings.TrimSpace(resultErr.Code)) {
 		case transientRateLimitErrorCode,
 			requestScopedErrorCode,
@@ -3417,10 +3406,6 @@ func resultErrorFromError(err error) *Error {
 		// cooldown path does not read this 429 as spent credential quota.
 		if resultErr.Code == "" {
 			resultErr.Code = ErrorCodeUpstreamRateLimit
-		}
-	case isVerificationRequiredError(err):
-		if resultErr.Code == "" {
-			resultErr.Code = ErrorCodeVerificationRequired
 		}
 	case resultErr.Code == ErrorCodeFirstTokenTimeout || (err != nil && strings.Contains(err.Error(), ErrorCodeFirstTokenTimeout)):
 		resultErr.Code = ErrorCodeFirstTokenTimeout
@@ -3689,7 +3674,8 @@ var (
 
 func isKnownSafeOAuthErrorCode(code string) bool {
 	switch strings.ToLower(strings.TrimSpace(code)) {
-	case "refresh_token_reused",
+	case "refresh_outcome_unknown",
+		"refresh_token_reused",
 		"refresh_token_expired",
 		"refresh_token_invalidated",
 		"token_revoked",
@@ -3749,6 +3735,7 @@ func sanitizeRenewalMessage(raw string) string {
 func isTerminalRefreshGrantMessage(message string) bool {
 	lower := strings.ToLower(message)
 	for _, token := range []string{
+		"refresh_outcome_unknown",
 		"refresh_token_reused",
 		"refresh_token_expired",
 		// Anthropic returns {"error": "invalid_grant", "error_description": "Refresh token expired"}.
@@ -3792,6 +3779,7 @@ func isTerminalRefreshError(auth *Auth, err error) bool {
 func terminalRefreshErrorCode(message string, statusCode int) string {
 	lower := strings.ToLower(message)
 	for _, code := range []string{
+		"refresh_outcome_unknown",
 		"refresh_token_reused",
 		"refresh_token_expired",
 		"refresh_token_invalidated",
@@ -3950,7 +3938,10 @@ func isCredentialScopedError(err error) bool {
 		IsCredentialScoped() bool
 	}
 	var csp credentialScopedProvider
-	return errors.As(err, &csp) && csp != nil && csp.IsCredentialScoped()
+	if errors.As(err, &csp) && csp != nil && csp.IsCredentialScoped() {
+		return true
+	}
+	return strings.EqualFold(errorCodeFromError(err), credentialQuotaErrorCode)
 }
 
 func statusCodeFromResult(err *Error) int {
@@ -4029,39 +4020,6 @@ func isInvalidGrantResultError(err *Error) bool {
 		return true
 	}
 	return false
-}
-
-func isVerificationRequiredError(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := err.Error()
-	return strings.Contains(msg, "VALIDATION_REQUIRED") || strings.Contains(msg, "verification_required")
-}
-
-func isVerificationRequiredResultError(err *Error) bool {
-	if err == nil {
-		return false
-	}
-	if err.Code == ErrorCodeVerificationRequired {
-		return true
-	}
-	return strings.Contains(err.Message, "VALIDATION_REQUIRED") || strings.Contains(err.Message, "verification_required")
-}
-
-func extractValidationURLFromMessage(msg string) string {
-	start := strings.Index(msg, "https://accounts.google.com")
-	if start < 0 {
-		return ""
-	}
-	sub := msg[start:]
-	end := strings.IndexFunc(sub, func(r rune) bool {
-		return r == '"' || r == '\'' || r == ' ' || r == '\t' || r == '\r' || r == '\n' || r == '\\'
-	})
-	if end > 0 {
-		return sub[:end]
-	}
-	return sub
 }
 
 func isCreditBalanceTooLowError(err error) bool {
@@ -4233,11 +4191,43 @@ func isRequestScopedResultError(err *Error) bool {
 }
 
 func isCountTokensEndpointNotFoundError(err error, requestedModel string) bool {
-	if err == nil || statusCodeFromError(err) != http.StatusNotFound {
+	if err == nil {
 		return false
 	}
 	baseModel := thinking.ParseSuffix(requestedModel).ModelName
-	return !isExplicitModelNotFoundError(err, baseModel)
+	if isExplicitModelNotFoundError(err, baseModel) {
+		return false
+	}
+	status := statusCodeFromError(err)
+	if status == http.StatusNotFound {
+		return true
+	}
+	if isCredentialScopedError(err) || isCloudflareChallengeError(err) || isInvalidGrantError(err) || isCreditBalanceTooLowError(err) || isModelSupportErrorMessage(err.Error()) {
+		return false
+	}
+	switch status {
+	case http.StatusNotImplemented:
+		return true
+	case 0:
+		return isCountTokensUnsupportedErrorCode(errorCodeFromError(err)) || errors.Is(err, errors.ErrUnsupported)
+	default:
+		return false
+	}
+}
+
+func isCountTokensUnsupportedErrorCode(value string) bool {
+	normalized := strings.NewReplacer("-", "_", " ", "_").Replace(strings.ToLower(strings.TrimSpace(value)))
+	switch normalized {
+	case "not_implemented",
+		"count_tokens_unsupported",
+		"count_tokens_not_supported",
+		"unsupported_operation",
+		"unsupported_capability",
+		"method_not_implemented":
+		return true
+	default:
+		return false
+	}
 }
 
 func isResponsesCompactRequest(opts cliproxyexecutor.Options) bool {
@@ -4295,6 +4285,9 @@ func isResponsesCompactAvailabilityNeutralError(opts cliproxyexecutor.Options, e
 func isExplicitModelNotFoundError(err error, requestedModel string) bool {
 	if err == nil {
 		return false
+	}
+	if isModelNotFoundIdentifier(errorCodeFromError(err)) {
+		return true
 	}
 	var authErr *Error
 	if errors.As(err, &authErr) && authErr != nil {
@@ -4605,21 +4598,6 @@ func applyAuthFailureState(auth *Auth, resultErr *Error, retryAfter *time.Durati
 			auth.NextRetryAfter = time.Time{}
 		} else {
 			auth.NextRetryAfter = now.Add(30 * time.Minute)
-		}
-	} else if isVerificationRequiredResultError(resultErr) {
-		auth.StatusMessage = "verification_required"
-		auth.Unavailable = true
-		if disableCooling {
-			auth.NextRetryAfter = time.Time{}
-		} else {
-			auth.NextRetryAfter = now.Add(24 * time.Hour)
-		}
-		if valURL := extractValidationURLFromMessage(resultErr.Message); valURL != "" {
-			if auth.Attributes == nil {
-				auth.Attributes = make(map[string]string)
-			}
-			auth.Attributes["validation_url"] = valURL
-			log.Warnf("[AUTH] ⚠️ %s | account=%s | VALIDATION REQUIRED - URL: %s", auth.Provider, auth.ID, valURL)
 		}
 	} else if isCreditBalanceTooLowResultError(resultErr) {
 		auth.StatusMessage = "payment_required"

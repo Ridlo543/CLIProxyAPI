@@ -432,3 +432,41 @@ func TestImportModels_CloudflareUUIDVsNameResolution(t *testing.T) {
 		}
 	}
 }
+
+func TestImportModels_StepFunMaxInputTokensAndVision(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{
+			{
+				"id":                  "step-5-preview",
+				"max_input_tokens":    1024000,
+				"max_output_tokens":   64000,
+				"enable_vision_input": true,
+			},
+			{
+				"id":                  "step-3.5-flash",
+				"max_input_tokens":    262144,
+				"enable_vision_input": false,
+			},
+		}})
+	}))
+	defer upstream.Close()
+
+	initial := "openai-compatibility:\n  - name: stepfun1\n    base-url: \"" + upstream.URL + "\"\n"
+	h := policiesTestHandler(t, initial)
+
+	resp := performJSON(h, http.MethodPost, "/openai-compatibility/stepfun1/import-models", nil)
+	if resp.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", resp.Code, resp.Body.String())
+	}
+
+	models := h.cfg.OpenAICompatibility[0].Models
+	if len(models) != 2 {
+		t.Fatalf("expected 2 models, got %d", len(models))
+	}
+	if models[0].MaxContextLength != 1024000 || len(models[0].InputModalities) != 2 {
+		t.Fatalf("unexpected step-5-preview metadata: %+v", models[0])
+	}
+	if models[1].MaxContextLength != 262144 || len(models[1].InputModalities) != 0 {
+		t.Fatalf("unexpected step-3.5-flash metadata: %+v", models[1])
+	}
+}

@@ -534,3 +534,21 @@ func TestApplyOAuthModelAlias_CaseOnlyRenameAndFork(t *testing.T) {
 		}
 	})
 }
+
+func TestApplyOAuthModelAlias_TargetWithThinkingSuffixRegistersAlias(t *testing.T) {
+	cfg := &config.Config{OAuthModelAlias: map[string][]config.OAuthModelAlias{"antigravity": {
+		{Name: "gemini-3.8-flash-tiered(high)", Alias: "gemini-3.8-flash-high", Fork: true},
+		{Name: "gemini-3.8-flash-tiered(low)", Alias: "gemini-3.8-flash-low", Fork: true},
+	}}}
+	models := []*ModelInfo{{ID: "gemini-3.8-flash-tiered"}}
+	out := applyOAuthModelAlias(cfg, "antigravity", "oauth", models)
+	got := map[string]bool{}
+	for _, m := range out {
+		got[m.ID] = true
+	}
+	for _, id := range []string{"gemini-3.8-flash-tiered", "gemini-3.8-flash-high", "gemini-3.8-flash-low"} {
+		if !got[id] {
+			t.Fatalf("model %q missing from %v", id, got)
+		}
+	}
+}

@@ -1366,7 +1366,16 @@ func applyOAuthModelAliasEntries(aliases []config.OAuthModelAlias, models []*Mod
 		thinking    *registry.ThinkingSupport
 	}
 
+	presentIDs := make(map[string]struct{}, len(models))
+	for _, model := range models {
+		if model != nil {
+			if id := strings.ToLower(strings.TrimSpace(model.ID)); id != "" {
+				presentIDs[id] = struct{}{}
+			}
+		}
+	}
 	forward := make(map[string][]aliasEntry, len(aliases))
+	forwardBase := make(map[string][]aliasEntry, len(aliases))
 	for i := range aliases {
 		name := strings.TrimSpace(aliases[i].Name)
 		alias := strings.TrimSpace(aliases[i].Alias)
@@ -1376,13 +1385,21 @@ func applyOAuthModelAliasEntries(aliases []config.OAuthModelAlias, models []*Mod
 		if name == alias {
 			continue
 		}
-		key := strings.ToLower(name)
-		forward[key] = append(forward[key], aliasEntry{
+		entry := aliasEntry{
 			alias:       alias,
 			displayName: strings.TrimSpace(aliases[i].DisplayName),
 			fork:        aliases[i].Fork,
 			thinking:    aliases[i].Thinking,
-		})
+		}
+		key := strings.ToLower(name)
+		forward[key] = append(forward[key], entry)
+		if _, exactPresent := presentIDs[key]; !exactPresent {
+			if parsed := thinking.ParseSuffix(name); parsed.HasSuffix {
+				if baseKey := strings.ToLower(strings.TrimSpace(parsed.ModelName)); baseKey != "" && baseKey != key {
+					forwardBase[baseKey] = append(forwardBase[baseKey], entry)
+				}
+			}
+		}
 	}
 	if len(forward) == 0 {
 		return models
@@ -1400,6 +1417,9 @@ func applyOAuthModelAliasEntries(aliases []config.OAuthModelAlias, models []*Mod
 		}
 		key := strings.ToLower(id)
 		entries := forward[key]
+		if len(entries) == 0 {
+			entries = forwardBase[key]
+		}
 		if len(entries) == 0 {
 			if _, exists := seen[id]; exists {
 				continue

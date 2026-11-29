@@ -547,7 +547,8 @@ func applyCodexClientMaxContextLengthOverride(entry map[string]any, model map[st
 		return
 	}
 	entry["max_context_window"] = maxContextLength
-	if intModelValue(model, "context_length") <= 0 {
+	id := strings.ToLower(strings.TrimSpace(stringModelValue(model, "id")))
+	if intModelValue(model, "context_length") <= 0 || (id != "gpt-6-luna" && !strings.HasSuffix(id, "/gpt-6-luna")) {
 		entry["context_window"] = maxContextLength
 	}
 }
@@ -709,7 +710,8 @@ func applyCodexClientModelMetadata(entry map[string]any, id string, model map[st
 
 	if maxContextWindow := intModelValue(model, "max_context_length"); maxContextWindow > 0 {
 		entry["max_context_window"] = maxContextWindow
-		if intModelValue(model, "context_length") <= 0 {
+		lowerID := strings.ToLower(strings.TrimSpace(id))
+		if intModelValue(model, "context_length") <= 0 || (lowerID != "gpt-6-luna" && !strings.HasSuffix(lowerID, "/gpt-6-luna")) {
 			contextWindow = maxContextWindow
 		}
 	}
@@ -735,7 +737,7 @@ func applyCodexClientModelMetadata(entry map[string]any, id string, model map[st
 
 	if contextWindow > 0 {
 		entry["context_window"] = contextWindow
-		if intModelValue(entry, "max_context_window") <= 0 {
+		if intModelValue(model, "max_context_length") <= 0 {
 			entry["max_context_window"] = contextWindow
 		}
 	}

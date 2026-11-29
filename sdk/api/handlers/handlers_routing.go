@@ -237,27 +237,26 @@ func (h *BaseAPIHandler) getRequestDetailsWithOptions(modelName string, allowIma
 		return []string{"home"}, resolvedModelName, nil
 	}
 
-	// If the model specifies an explicit provider prefix (e.g. "openagentic/gpt-6-astra", "codex/gpt-6-astra", "antigravity/gemini-3.8-flash-high"):
-	if reqProv, reqModel, hasSlash := strings.Cut(baseModel, "/"); hasSlash && reqProv != "" && reqModel != "" {
-		subProviders := util.GetProviderName(reqModel)
-		var matched []string
-		for _, p := range subProviders {
-			if util.MatchProvider(reqProv, p) {
-				matched = append(matched, p)
+	providers = RegisteredModelProviders(resolvedModelName, baseModel)
+	if len(providers) == 0 {
+		// If the model specifies an explicit provider prefix (e.g. "openagentic/gpt-6-astra", "codex/gpt-6-astra", "antigravity/gemini-3.8-flash-high"):
+		if reqProv, reqModel, hasSlash := strings.Cut(baseModel, "/"); hasSlash && reqProv != "" && reqModel != "" {
+			subProviders := util.GetProviderName(reqModel)
+			var matched []string
+			for _, p := range subProviders {
+				if util.MatchProvider(reqProv, p) {
+					matched = append(matched, p)
+				}
+			}
+			if len(matched) > 0 {
+				providers = matched
+				if parsed.HasSuffix {
+					resolvedModelName = fmt.Sprintf("%s(%s)", reqModel, parsed.RawSuffix)
+				} else {
+					resolvedModelName = reqModel
+				}
 			}
 		}
-		if len(matched) > 0 {
-			providers = matched
-			if parsed.HasSuffix {
-				resolvedModelName = fmt.Sprintf("%s(%s)", reqModel, parsed.RawSuffix)
-			} else {
-				resolvedModelName = reqModel
-			}
-		} else {
-			providers = RegisteredModelProviders(resolvedModelName, baseModel)
-		}
-	} else {
-		providers = RegisteredModelProviders(resolvedModelName, baseModel)
 	}
 	if len(providers) == 0 {
 		// The client asked for a model this proxy cannot route. Report it as a request

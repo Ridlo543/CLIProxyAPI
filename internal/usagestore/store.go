@@ -11,6 +11,7 @@ package usagestore
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -28,6 +29,11 @@ const (
 	hotMaxEvents   = 300_000 // bounded ring for the two hot months
 	maxEventAge    = 0       // archived months are permanent
 	archiveLRUSize = 4       // parsed month-files kept around
+	// archiveBudgetEvents bounds the total parsed archive events kept in
+	// memory. A month file costs roughly 1.8 KB of live heap per event, so an
+	// unbounded four-month cache alone exhausts a 2 GB host. Keep at most one
+	// large month resident and re-parse the rest on demand.
+	archiveBudgetEvents = 200_000
 )
 
 // Event is one settled provider request as seen by the usage pipeline.
@@ -74,6 +80,9 @@ type Store struct {
 	cacheMu sync.Mutex
 	cache   map[string][]Event // archive file name -> parsed events
 	lru     []string           // most-recently-used first
+	// parseMu makes an archive parse single-flight: several management polls
+	// can miss the same month at once, and each miss costs a full file parse.
+	parseMu sync.Mutex
 }
 
 var global = &Store{}
@@ -272,7 +281,20 @@ func (s *Store) rollToLocked(month string) {
 func (s *Store) archived(path string) []Event {
 	s.cacheMu.Lock()
 	if evs, ok := s.cache[path]; ok {
+		s.touchLocked(path)
 		s.cacheMu.Unlock()
+		return evs
+	}
+	s.cacheMu.Unlock()
+
+	// Single-flight: re-check after acquiring the parse lock so concurrent
+	// callers wait for one parse instead of each reading the whole file.
+	s.parseMu.Lock()
+	s.cacheMu.Lock()
+	if evs, ok := s.cache[path]; ok {
+		s.touchLocked(path)
+		s.cacheMu.Unlock()
+		s.parseMu.Unlock()
 		return evs
 	}
 	s.cacheMu.Unlock()
@@ -283,38 +305,81 @@ func (s *Store) archived(path string) []Event {
 		s.nextID++
 		evs[i].ID = s.nextID
 	}
-	base := s.nextID
 	s.mu.Unlock()
+
 	s.cacheMu.Lock()
 	s.cache[path] = evs
 	s.lru = append([]string{path}, s.lru...)
-	if len(s.lru) > archiveLRUSize {
-		for _, victim := range s.lru[archiveLRUSize:] {
-			delete(s.cache, victim)
-		}
-		s.lru = s.lru[:archiveLRUSize]
-	}
+	s.evictLocked()
 	s.cacheMu.Unlock()
-	_ = base
+	s.parseMu.Unlock()
 	return evs
 }
 
+// touchLocked moves path to the front of the LRU list.
+func (s *Store) touchLocked(path string) {
+	for i, p := range s.lru {
+		if p != path {
+			continue
+		}
+		if i == 0 {
+			return
+		}
+		copy(s.lru[1:i+1], s.lru[:i])
+		s.lru[0] = path
+		return
+	}
+	s.lru = append([]string{path}, s.lru...)
+}
+
+// evictLocked drops least-recently-used archives until the cached event count
+// fits archiveBudgetEvents, always keeping the most recent entry.
+func (s *Store) evictLocked() {
+	total := 0
+	for _, evs := range s.cache {
+		total += len(evs)
+	}
+	for len(s.lru) > 1 && total > archiveBudgetEvents {
+		victim := s.lru[len(s.lru)-1]
+		s.lru = s.lru[:len(s.lru)-1]
+		if evs, ok := s.cache[victim]; ok {
+			total -= len(evs)
+			delete(s.cache, victim)
+		}
+	}
+	for len(s.lru) > archiveLRUSize {
+		victim := s.lru[len(s.lru)-1]
+		s.lru = s.lru[:len(s.lru)-1]
+		delete(s.cache, victim)
+	}
+}
+
 func readEventsFile(path string) []Event {
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
 		return nil
 	}
+	defer func() { _ = f.Close() }()
+
+	// Stream line by line: os.ReadFile + strings.Split of a month file keeps
+	// the whole 73 MB file plus a 120k-entry line index resident while the
+	// events are being built, which is what pushed the 2 GB host into swap.
 	out := make([]Event, 0, 4096)
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
+	scanner := bufio.NewScanner(f)
+	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
+	for scanner.Scan() {
+		line := bytes.TrimSpace(scanner.Bytes())
+		if len(line) == 0 {
 			continue
 		}
 		var ev Event
-		if json.Unmarshal([]byte(line), &ev) != nil || ev.Timestamp.IsZero() {
+		if json.Unmarshal(line, &ev) != nil || ev.Timestamp.IsZero() {
 			continue
 		}
 		out = append(out, ev)
+	}
+	if err := scanner.Err(); err != nil {
+		log.Warnf("usagestore: read %s: %v", path, err)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Timestamp.Before(out[j].Timestamp) })
 	return out

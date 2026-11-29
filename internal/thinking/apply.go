@@ -480,7 +480,7 @@ func applyThinkingDocCore(doc *ojson.Doc, docValid bool, sourceBody []byte, mode
 		return modified, nil
 	}
 	if modelInfoResolved && config.Mode == ModeLevel && modelInfo != nil && modelInfo.Thinking != nil &&
-		(shouldMapConfiguredHighIntent(fromFormat, providerFormat, modelInfo) || hasForced || suffixResult.HasSuffix) {
+		(shouldMapConfiguredHighIntent(fromFormat, providerFormat, modelInfo) || hasForced || (suffixResult.HasSuffix && strings.EqualFold(strings.TrimSpace(modelInfo.Type), "openai-compatibility"))) {
 		config.Level = mapConfiguredHighIntent(config.Level, modelInfo)
 	}
 

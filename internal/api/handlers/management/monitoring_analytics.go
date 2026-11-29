@@ -158,8 +158,11 @@ func canonicalProvider(raw string) (key, label string) {
 		return "cloudflare", "Cloudflare"
 	case "gemini":
 		return "gemini", "Gemini"
+	case "liquid", "liquid-ai":
+		return "liquid-ai", "Liquid AI"
+	case "baseten":
+		return "baseten", "Baseten"
 	}
-	s = strings.TrimPrefix(s, "openai-compatible-")
 	brand := s
 	if i := strings.Index(brand, "-"); i > 0 {
 		brand = brand[:i]

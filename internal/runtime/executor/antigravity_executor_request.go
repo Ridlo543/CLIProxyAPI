@@ -155,7 +155,7 @@ func (e *AntigravityExecutor) buildRequestForModelDoc(ctx context.Context, auth 
 
 	base := strings.TrimSuffix(baseURL, "/")
 	if base == "" {
-		base = resolveAntigravityRequestBaseURL(auth, selection.ID)
+		base = resolveAntigravityRequestBaseURL(auth)
 	}
 	path := antigravityGeneratePath
 	if stream {
@@ -221,6 +221,14 @@ func (e *AntigravityExecutor) buildRequestForModelDoc(ctx context.Context, auth 
 		isAgent = !requestType.Exists() || strings.TrimSpace(requestType.String()) == "agent"
 	}
 	finalPayload := helps.SerializeAntigravityPayload(doc, isAgent)
+	httpReq, errReq := e.buildHTTPRequestFromPayload(ctx, auth, token, base, requestURL.String(), finalPayload)
+	if errReq != nil {
+		return nil, nil, errReq
+	}
+	return httpReq, finalPayload, nil
+}
+
+func (e *AntigravityExecutor) buildHTTPRequestFromPayload(ctx context.Context, auth *cliproxyauth.Auth, token, base, requestURL string, finalPayload []byte) (*http.Request, error) {
 	var (
 		bodyReader io.Reader = bytes.NewReader(finalPayload)
 		payloadLog []byte
@@ -229,9 +237,9 @@ func (e *AntigravityExecutor) buildRequestForModelDoc(ctx context.Context, auth 
 		payloadLog = append([]byte(nil), finalPayload...)
 	}
 
-	httpReq, errReq := http.NewRequestWithContext(ctx, http.MethodPost, requestURL.String(), bodyReader)
+	httpReq, errReq := http.NewRequestWithContext(ctx, http.MethodPost, requestURL, bodyReader)
 	if errReq != nil {
-		return nil, nil, errReq
+		return nil, errReq
 	}
 	// Deliberately no httpReq.Close: the native Antigravity client omits the
 	// Connection header and keeps its HTTP/1.1 connections alive, so forcing
@@ -256,7 +264,7 @@ func (e *AntigravityExecutor) buildRequestForModelDoc(ctx context.Context, auth 
 		authType, authValue = auth.AccountInfo()
 	}
 	helps.RecordAPIRequest(ctx, e.cfg, helps.UpstreamRequestLog{
-		URL:       requestURL.String(),
+		URL:       requestURL,
 		Method:    http.MethodPost,
 		Headers:   httpReq.Header.Clone(),
 		Body:      payloadLog,
@@ -267,7 +275,79 @@ func (e *AntigravityExecutor) buildRequestForModelDoc(ctx context.Context, auth 
 		AuthValue: authValue,
 	})
 
-	return httpReq, finalPayload, nil
+	return httpReq, nil
+}
+
+func (e *AntigravityExecutor) doAntigravityWithPromptRejectionRetry(
+	ctx context.Context,
+	auth *cliproxyauth.Auth,
+	httpClient *http.Client,
+	traceOp string,
+	token, baseURL, modelName string,
+	doc *ojson.Doc,
+	httpReq *http.Request,
+	requestPayload []byte,
+	replayScope antigravityReasoningReplayScope,
+	replayRequestPayload []byte,
+	onRetryPayload func([]byte),
+) (*http.Response, []byte, []byte, []byte, error) {
+	httpResp, errDo := helps.WithAntigravityHTTPClientTrace(httpClient, auth, traceOp).Do(httpReq)
+	if errDo != nil {
+		helps.RecordAPIResponseError(ctx, e.cfg, errDo)
+		return nil, nil, requestPayload, replayRequestPayload, errDo
+	}
+	helps.RecordAPIResponseMetadata(ctx, e.cfg, httpResp.StatusCode, httpResp.Header.Clone())
+	if httpResp.StatusCode >= http.StatusOK && httpResp.StatusCode < http.StatusMultipleChoices {
+		return httpResp, nil, requestPayload, replayRequestPayload, nil
+	}
+
+	bodyBytes, errRead := io.ReadAll(httpResp.Body)
+	if errClose := httpResp.Body.Close(); errClose != nil {
+		log.Errorf("antigravity executor: close response body error: %v", errClose)
+	}
+	if errRead != nil {
+		helps.RecordAPIResponseError(ctx, e.cfg, errRead)
+		return httpResp, nil, requestPayload, replayRequestPayload, errRead
+	}
+	helps.AppendAPIResponseChunk(ctx, e.cfg, bodyBytes)
+
+	if httpResp.StatusCode == http.StatusTooManyRequests && isAntigravityPromptRejection(bodyBytes) && relocateAntigravityPromptRejectionDoc(modelName, doc) {
+		log.Warnf("antigravity executor: prompt rejected with bare 429 for model=%s auth=%s; retrying once with systemInstruction relocated to contents[0]", modelName, antigravityAuthID(auth))
+		requestType := doc.Get("requestType")
+		isAgent := !strings.Contains(strings.ToLower(modelName), "image") && strings.TrimSpace(requestType.String()) == "agent"
+		retryPayload := helps.SerializeAntigravityPayload(doc, isAgent)
+		retryReq, errRetryReq := e.buildHTTPRequestFromPayload(ctx, auth, token, baseURL, httpReq.URL.String(), retryPayload)
+		if errRetryReq != nil {
+			return nil, nil, requestPayload, replayRequestPayload, errRetryReq
+		}
+		requestPayload = retryPayload
+		if onRetryPayload != nil {
+			onRetryPayload(retryPayload)
+		}
+		if replayScope.valid() {
+			replayRequestPayload, _ = antigravityReplayRequestEnvelopeFromDoc(doc)
+		}
+		httpResp, errDo = helps.WithAntigravityHTTPClientTrace(httpClient, auth, traceOp).Do(retryReq)
+		if errDo != nil {
+			helps.RecordAPIResponseError(ctx, e.cfg, errDo)
+			return nil, nil, requestPayload, replayRequestPayload, errDo
+		}
+		helps.RecordAPIResponseMetadata(ctx, e.cfg, httpResp.StatusCode, httpResp.Header.Clone())
+		if httpResp.StatusCode >= http.StatusOK && httpResp.StatusCode < http.StatusMultipleChoices {
+			return httpResp, nil, requestPayload, replayRequestPayload, nil
+		}
+		bodyBytes, errRead = io.ReadAll(httpResp.Body)
+		if errClose := httpResp.Body.Close(); errClose != nil {
+			log.Errorf("antigravity executor: close response body error: %v", errClose)
+		}
+		if errRead != nil {
+			helps.RecordAPIResponseError(ctx, e.cfg, errRead)
+			return httpResp, nil, requestPayload, replayRequestPayload, errRead
+		}
+		helps.AppendAPIResponseChunk(ctx, e.cfg, bodyBytes)
+	}
+
+	return httpResp, bodyBytes, requestPayload, replayRequestPayload, nil
 }
 
 // antigravityToolChoiceModeIsNoneDoc reports whether the request already sets
@@ -886,13 +966,9 @@ func antigravityRequestNeedsSchemaSanitizationDoc(doc *ojson.Doc) bool {
 
 // resolveAntigravityRequestBaseURL selects one request endpoint without cross-tier fallback.
 // Consumer credentials default to daily; enterprise/GCP credentials can set base_url explicitly.
-// Gemini 4 models (Argon, Hydrogen, Carbon) route to production cloudcode-pa.
-func resolveAntigravityRequestBaseURL(auth *cliproxyauth.Auth, modelNames ...string) string {
+func resolveAntigravityRequestBaseURL(auth *cliproxyauth.Auth) string {
 	if base := resolveCustomAntigravityBaseURL(auth); base != "" {
 		return base
-	}
-	if len(modelNames) > 0 && strings.HasPrefix(strings.ToLower(strings.TrimSpace(modelNames[0])), "gemini-4-") {
-		return antigravityBaseURLProd
 	}
 	return antigravityBaseURLDaily
 }
@@ -1086,11 +1162,12 @@ func geminiToAntigravityDocForAuth(doc *ojson.Doc, selection cliproxyauth.Antigr
 
 	isImageModel := strings.Contains(strings.ToLower(modelName), "image")
 	reqType := strings.TrimSpace(doc.Get("requestType").String())
-	if reqType == "agent" {
-		_ = doc.Delete("requestType")
-		reqType = ""
-	} else if reqType == "" && isImageModel {
-		reqType = "image_gen"
+	if reqType == "" {
+		if isImageModel {
+			reqType = "image_gen"
+		} else {
+			reqType = "agent"
+		}
 		_ = doc.Set("requestType", reqType)
 	}
 

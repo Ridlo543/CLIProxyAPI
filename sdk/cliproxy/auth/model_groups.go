@@ -133,8 +133,8 @@ func modelGroupStreamBootstrapFailure(ctx context.Context, result *cliproxyexecu
 			return chunk.Err, nil
 		}
 		return nil, replayStreamResult(ctx, result, chunk)
-	default:
-		return nil, result
+	case <-ctx.Done():
+		return ctx.Err(), nil
 	}
 }
 

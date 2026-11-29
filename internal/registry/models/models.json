@@ -1898,6 +1898,29 @@
         "text",
         "video"
       ]
+    },
+    {
+      "id": "gemini-decision-1",
+      "object": "model",
+      "owned_by": "google",
+      "type": "gemini",
+      "display_name": "Gemini Decision 1",
+      "name": "models/gemini-decision-1",
+      "version": "1",
+      "description": "Decisions API model: answers a batch of noul, choice, or score questions over one shared input. Emits probabilities, never text.",
+      "context_length": 262144,
+      "max_completion_tokens": 0,
+      "supportedGenerationMethods": [
+        "createDecision"
+      ],
+      "supportedInputModalities": [
+        "text",
+        "image",
+        "audio",
+        "video",
+        "document"
+      ],
+      "supportedOutputModalities": []
     }
   ],
   "vertex": [
@@ -5663,6 +5686,142 @@
           "medium",
           "high",
           "xhigh"
+        ]
+      },
+      "supportedInputModalities": [
+        "text",
+        "image",
+        "audio",
+        "video"
+      ],
+      "supportedOutputModalities": [
+        "text"
+      ],
+      "native_capabilities": {
+        "web_search": true
+      }
+    },
+    {
+      "id": "gemini-4-hydrogen-sonar",
+      "object": "model",
+      "owned_by": "antigravity",
+      "type": "antigravity",
+      "supports_web_search": true,
+      "display_name": "Gemini 4 Hydrogen (Sonar)",
+      "name": "gemini-4-hydrogen-sonar",
+      "description": "Gemini 4 Hydrogen with Sonar Deep Search & Reasoning",
+      "context_length": 1048576,
+      "max_completion_tokens": 65536,
+      "thinking": {
+        "min": 32,
+        "max": 65535,
+        "dynamic_allowed": true,
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ]
+      },
+      "supportedInputModalities": [
+        "text",
+        "image",
+        "audio",
+        "video"
+      ],
+      "supportedOutputModalities": [
+        "text"
+      ],
+      "native_capabilities": {
+        "web_search": true
+      }
+    },
+    {
+      "id": "gemini-4-hydrogen-sonar-high",
+      "object": "model",
+      "owned_by": "antigravity",
+      "type": "antigravity",
+      "supports_web_search": true,
+      "display_name": "Gemini 4 Hydrogen Sonar (High)",
+      "name": "gemini-4-hydrogen-sonar-high",
+      "description": "Gemini 4 Hydrogen Sonar with High Deep Reasoning",
+      "context_length": 1048576,
+      "max_completion_tokens": 65536,
+      "thinking": {
+        "min": 32,
+        "max": 65535,
+        "dynamic_allowed": true,
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ]
+      },
+      "supportedInputModalities": [
+        "text",
+        "image",
+        "audio",
+        "video"
+      ],
+      "supportedOutputModalities": [
+        "text"
+      ],
+      "native_capabilities": {
+        "web_search": true
+      }
+    },
+    {
+      "id": "gemini-4-hydrogen-sonar-medium",
+      "object": "model",
+      "owned_by": "antigravity",
+      "type": "antigravity",
+      "supports_web_search": true,
+      "display_name": "Gemini 4 Hydrogen Sonar (Medium)",
+      "name": "gemini-4-hydrogen-sonar-medium",
+      "description": "Gemini 4 Hydrogen Sonar with Medium Balanced Reasoning",
+      "context_length": 1048576,
+      "max_completion_tokens": 65536,
+      "thinking": {
+        "min": 32,
+        "max": 65535,
+        "dynamic_allowed": true,
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ]
+      },
+      "supportedInputModalities": [
+        "text",
+        "image",
+        "audio",
+        "video"
+      ],
+      "supportedOutputModalities": [
+        "text"
+      ],
+      "native_capabilities": {
+        "web_search": true
+      }
+    },
+    {
+      "id": "gemini-4-hydrogen-sonar-low",
+      "object": "model",
+      "owned_by": "antigravity",
+      "type": "antigravity",
+      "supports_web_search": true,
+      "display_name": "Gemini 4 Hydrogen Sonar (Low)",
+      "name": "gemini-4-hydrogen-sonar-low",
+      "description": "Gemini 4 Hydrogen Sonar with Fast Low Reasoning",
+      "context_length": 1048576,
+      "max_completion_tokens": 65536,
+      "thinking": {
+        "min": 32,
+        "max": 65535,
+        "dynamic_allowed": true,
+        "levels": [
+          "low",
+          "medium",
+          "high"
         ]
       },
       "supportedInputModalities": [

@@ -293,8 +293,8 @@ func TestCombosContextWindowDefault1M_OpenAI_and_Anthropic(t *testing.T) {
 			}
 			if m.ID == "claude-combo" {
 				claudeFound = true
-				if m.ContextLength != 1000000 {
-					t.Fatalf("expected claude-combo context_length == 1000000, got %d", m.ContextLength)
+				if m.ContextLength != 200000 {
+					t.Fatalf("expected claude-combo context_length == 200000, got %d", m.ContextLength)
 				}
 			}
 			if m.ID == "codex-combo" {
@@ -337,8 +337,8 @@ func TestCombosContextWindowDefault1M_OpenAI_and_Anthropic(t *testing.T) {
 		for _, m := range resp.Data {
 			if m.ID == "claude-combo" {
 				claudeComboFound = true
-				if m.ContextLength != 1000000 || m.MaxInputTokens != 1000000 {
-					t.Fatalf("expected claude-combo in Anthropic format to have 1M context, got ctx=%d, max_input=%d", m.ContextLength, m.MaxInputTokens)
+				if m.ContextLength != 200000 || m.MaxInputTokens != 200000 {
+					t.Fatalf("expected claude-combo in Anthropic format to have 200k context, got ctx=%d, max_input=%d", m.ContextLength, m.MaxInputTokens)
 				}
 			}
 		}

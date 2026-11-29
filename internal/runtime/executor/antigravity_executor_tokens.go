@@ -75,7 +75,7 @@ func (e *AntigravityExecutor) CountTokens(ctx context.Context, auth *cliproxyaut
 	_ = doc.Delete("request.stream")
 	sanitizeAntigravityRequestSchemasForModelIfNeededDoc(selection.ID, doc)
 
-	base := resolveAntigravityRequestBaseURL(auth, req.Model)
+	base := resolveAntigravityRequestBaseURL(auth)
 	httpClient := newAntigravityHTTPClient(ctx, e.cfg, auth, 0)
 
 	var authID, authLabel, authType, authValue string

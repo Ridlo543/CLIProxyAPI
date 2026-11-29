@@ -135,6 +135,9 @@ func (e *GeminiExecutor) Execute(ctx context.Context, auth *cliproxyauth.Auth, r
 		return e.executeInteractions(ctx, auth, req, opts)
 	}
 	baseModel := thinking.ParseSuffix(req.Model).ModelName
+	if isGeminiDecisionModel(baseModel) {
+		return e.executeGeminiDecisions(ctx, auth, req, opts)
+	}
 
 	apiKey := geminiAPIKey(auth)
 
@@ -309,6 +312,11 @@ func (e *GeminiExecutor) ExecuteStream(ctx context.Context, auth *cliproxyauth.A
 		return e.executeInteractionsStream(ctx, auth, req, opts)
 	}
 	baseModel := thinking.ParseSuffix(req.Model).ModelName
+	if isGeminiDecisionModel(baseModel) {
+		// The Decisions API has no streaming route: it returns one JSON answer body.
+		// Fail loudly instead of synthesizing a fake token stream.
+		return nil, statusErr{code: http.StatusBadRequest, msg: baseModel + " does not stream; call the same request with stream=false"}
+	}
 
 	apiKey := geminiAPIKey(auth)
 

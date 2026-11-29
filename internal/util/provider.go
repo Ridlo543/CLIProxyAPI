@@ -14,6 +14,66 @@ import (
 
 const openAICompatibleProviderPrefix = "openai-compatible-"
 
+// geminiDecisionModelPrefix marks models served by the Gemini Decisions API.
+const geminiDecisionModelPrefix = "gemini-decision-"
+
+// IsGeminiDecisionModel reports whether a model ID is served by the Gemini
+// Decisions API (POST /v1beta/decisions). Those models answer typed questions
+// and emit probabilities instead of generated text, so they must not be routed
+// through generateContent.
+func IsGeminiDecisionModel(model string) bool {
+	name := strings.ToLower(strings.TrimSpace(model))
+	if idx := strings.LastIndex(name, "/"); idx >= 0 {
+		name = strings.TrimSpace(name[idx+1:])
+	}
+	return strings.HasPrefix(name, geminiDecisionModelPrefix)
+}
+
+// IsNativeSystemOneModel reports whether a model ID is a dedicated SystemOne /
+// decision model (Gemini Decisions, Liquid d1*, Baseten decision-models/*,
+// Cloudflare clef*, OpenCode jev*, or laya*) that natively consumes structured
+// state/input + questions rather than chat messages.
+func IsNativeSystemOneModel(model string) bool {
+	full := strings.ToLower(strings.TrimSpace(model))
+	if full == "" {
+		return false
+	}
+	if IsGeminiDecisionModel(full) {
+		return true
+	}
+	if strings.Contains(full, "decision-models/") || strings.Contains(full, "@cf/cloudflare/clef") {
+		return true
+	}
+	name := full
+	if idx := strings.LastIndex(name, "/"); idx >= 0 {
+		name = strings.TrimSpace(name[idx+1:])
+	}
+	if name == "d1" || strings.HasPrefix(name, "d1.") || strings.HasPrefix(name, "d1-") || strings.HasPrefix(name, "d1:") {
+		return true
+	}
+	if name == "clef" || strings.HasPrefix(name, "clef-") {
+		return true
+	}
+	if name == "jev" || strings.HasPrefix(name, "jev-") || strings.Contains(name, "openjev") || strings.HasPrefix(name, "laya") {
+		return true
+	}
+	for _, prefix := range []string{"bison", "groundhog", "elephant", "mammoth", "joey", "baseten-bison", "baseten-groundhog", "baseten-elephant", "baseten-mammoth", "baseten-joey"} {
+		if name == prefix || strings.HasPrefix(name, prefix+"-") {
+			return true
+		}
+	}
+	return false
+}
+
+// IsSystemOneModel reports whether a model ID (including the "systemone" combo)
+// belongs to the SystemOne / decision category.
+func IsSystemOneModel(model string) bool {
+	name := strings.ToLower(strings.TrimSpace(model))
+	if idx := strings.LastIndex(name, "/"); idx >= 0 {
+		name = strings.TrimSpace(name[idx+1:])
+	}
+	return name == "systemone" || strings.HasPrefix(name, "systemone") || IsNativeSystemOneModel(model)
+}
 // OpenAICompatibleProviderKey returns the internal provider key for an OpenAI-compatible provider.
 func OpenAICompatibleProviderKey(name string) string {
 	name = strings.ToLower(strings.TrimSpace(name))

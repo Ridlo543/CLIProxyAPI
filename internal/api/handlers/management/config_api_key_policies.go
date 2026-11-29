@@ -142,18 +142,46 @@ func (h *Handler) ImportOpenAICompatModels(c *gin.Context) {
 		})
 		return
 	}
+	if strings.Contains(strings.ToLower(baseURL), "api.liquid.ai") {
+		decReq, errDecReq := http.NewRequestWithContext(c.Request.Context(), http.MethodGet, "https://api.liquid.ai/decisions/v1/models", nil)
+		if errDecReq == nil {
+			if apiKey != "" {
+				decReq.Header.Set("Authorization", "Bearer "+apiKey)
+			}
+			if decResp, errDecDo := client.Do(decReq); errDecDo == nil {
+				if decResp.StatusCode == http.StatusOK {
+					if decBody, errDecRead := io.ReadAll(decResp.Body); errDecRead == nil {
+						body = mergeLiquidModelsPayloads(body, decBody)
+					}
+				}
+				_ = decResp.Body.Close()
+			}
+		}
+	}
 
 	// free_only restricts imports to the provider's officially free tier,
 	// so a keyless/free listing never pulls in paid models by accident.
 	freeOnly := c.Query("free_only") == "true"
 	prune := c.Query("prune") != "false"
-	finalModels, added, pruned, skipped := syncDiscoveredModels(name, entry.Models, body, freeOnly, prune)
+
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	targetIndex = -1
+	for i := range h.cfg.OpenAICompatibility {
+		if h.cfg.OpenAICompatibility[i].Name == name ||
+			(name == "cloudflare-ai" && (strings.HasPrefix(h.cfg.OpenAICompatibility[i].Name, "cloudflare") || strings.Contains(h.cfg.OpenAICompatibility[i].BaseURL, "cloudflare.com"))) {
+			targetIndex = i
+			break
+		}
+	}
+	if targetIndex == -1 {
+		c.JSON(http.StatusNotFound, gin.H{"error": "item not found"})
+		return
+	}
 	current := h.cfg.OpenAICompatibility[targetIndex]
+	finalModels, added, pruned, skipped := syncDiscoveredModels(name, current.Models, body, freeOnly, prune)
 	current.Models = finalModels
 	h.cfg.OpenAICompatibility[targetIndex] = current
-
 	if name == "cloudflare-ai" {
 		for i := range h.cfg.OpenAICompatibility {
 			if strings.HasPrefix(h.cfg.OpenAICompatibility[i].Name, "cloudflare") || strings.Contains(h.cfg.OpenAICompatibility[i].BaseURL, "cloudflare.com") {
@@ -209,9 +237,11 @@ func isDiscoveredVisionModel(id string) bool {
 		strings.Contains(lower, "claude") || strings.Contains(lower, "grok") || strings.Contains(lower, "step-3.7") ||
 		strings.Contains(lower, "step-5") || strings.Contains(lower, "glm-5.3") || strings.Contains(lower, "deepseek-v4") ||
 		strings.Contains(lower, "deepseek-unrestricted") || strings.Contains(lower, "big-pickle") || strings.Contains(lower, "mimo-v2") ||
-		strings.Contains(lower, "space-bunny") || strings.Contains(lower, "qwen3.8") || lower == "jerouter" || lower == "ig" || lower == "100%"
+		strings.Contains(lower, "space-bunny") || strings.Contains(lower, "qwen3.8") || lower == "jerouter" || lower == "ig" || lower == "100%" ||
+		strings.Contains(lower, "lfm3-omni") || strings.Contains(lower, "bison") || strings.Contains(lower, "groundhog") ||
+		strings.Contains(lower, "elephant") || strings.Contains(lower, "mammoth") || strings.Contains(lower, "joey") ||
+		strings.Contains(lower, "clef") || lower == "d1" || strings.HasPrefix(lower, "d1.") || strings.HasPrefix(lower, "d1-")
 }
-
 type discoveredModelEntry struct {
 	ID               string
 	ContextLength    int
@@ -239,7 +269,7 @@ func parseModelEntryNode(res gjson.Result) (discoveredModelEntry, bool) {
 	}
 
 	var ctxLen int
-	for _, field := range []string{"context_length", "context_window", "max_context_length", "inputTokenLimit", "max_model_len"} {
+	for _, field := range []string{"context_length", "context_window", "max_context_length", "max_input_tokens", "inputTokenLimit", "max_model_len"} {
 		if val := res.Get(field).Int(); val > 0 {
 			ctxLen = int(val)
 			break
@@ -287,7 +317,7 @@ func parseModelEntryNode(res gjson.Result) (discoveredModelEntry, bool) {
 		isImage = true
 	}
 
-	if (res.Get("vision").Bool() || res.Get("capabilities.vision").Bool() || isDiscoveredVisionModel(id)) && len(inputMods) == 0 {
+	if (res.Get("vision").Bool() || res.Get("capabilities.vision").Bool() || res.Get("enable_vision_input").Bool() || isDiscoveredVisionModel(id)) && len(inputMods) == 0 {
 		inputMods = []string{"text", "image"}
 	}
 
@@ -380,7 +410,6 @@ func defaultCatalogContextLength(id string) int {
 var globalProtectedModels = map[string]struct{}{
 	"gemini-4-hydrogen":       {},
 	"gemini-4-hydrogen-high":  {},
-	"gemini-4-hydrogen-xhigh": {},
 	"gemini-4-hydrogen-medium":{},
 	"gemini-4-hydrogen-low":   {},
 	"gemini-4-argon":          {},
@@ -574,4 +603,28 @@ func mergeDiscoveredModels(existing []config.OpenAICompatibilityModel, payload [
 		added = append(added, newModel)
 	}
 	return added, skipped
+}
+
+func mergeLiquidModelsPayloads(openaiBody, decisionsBody []byte) []byte {
+	var merged []json.RawMessage
+	var openaiObj struct {
+		Data []json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(openaiBody, &openaiObj); err == nil {
+		merged = append(merged, openaiObj.Data...)
+	}
+	var decObj struct {
+		Models []json.RawMessage `json:"models"`
+	}
+	if err := json.Unmarshal(decisionsBody, &decObj); err == nil {
+		merged = append(merged, decObj.Models...)
+	}
+	if len(merged) == 0 {
+		return openaiBody
+	}
+	out, err := json.Marshal(map[string]any{"data": merged})
+	if err != nil {
+		return openaiBody
+	}
+	return out
 }

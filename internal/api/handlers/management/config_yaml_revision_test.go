@@ -19,7 +19,7 @@ func configYAMLTestHandler(t *testing.T, initial string) (*Handler, string) {
 	if err := os.WriteFile(path, []byte(initial), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := config.LoadConfig(path)
+	cfg, err := config.ParseConfigBytes([]byte(initial))
 	if err != nil {
 		t.Fatal(err)
 	}

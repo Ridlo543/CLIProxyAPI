@@ -120,6 +120,8 @@ var reviewedInPlaceByteWrites = map[string]reviewedInPlaceByteWrite{
 	"internal/home/client.go":                                       {1, "zeroes a secret buffer after json.Unmarshal has copied every value out"},
 	"internal/pluginstore/auth.go":                                  {1, "zeroes a locally built credential buffer after base64 encoding copied it out"},
 	"sdk/cliproxy/auth/selector_weighted.go":                        {2, "shifts weightedPoolMember bookkeeping structs when inserting or removing members; no byte of any JSON payload is rewritten"},
+	"internal/runtime/executor/deepseek_pow.go":                     {2, "copies SHA3-256 digest and decoded challenge bytes into local [32]byte value arrays; no JSON payload buffer is touched"},
+	"internal/usagestore/store.go":                                  {1, "shifts []string archive file paths in the LRU slice under cacheMu; no byte of any JSON payload is rewritten"},
 }
 
 // TestInPlaceByteWritesAreReviewed keeps the set of in-place byte writes small

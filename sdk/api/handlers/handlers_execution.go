@@ -308,10 +308,9 @@ func (h *BaseAPIHandler) executeWithPluginExecutor(ctx context.Context, entryPro
 		lifecycle.completeError(execCtx, interceptErr)
 		return nil, nil, interceptErr
 	}
-	compressedPayload, compressionStats := applyInlineContextCompression(h.ContextCompression, execCtx, req.Payload, h.contextCompressionConfig(), contextCompressionOptOut(execCtx, execOptions.Headers))
+	compressedPayload, compressionStats := applyInlineContextCompression(h.ContextCompression, execCtx, req.Payload, h.contextCompressionConfig(), contextCompressionOptOut(execCtx, opts.Headers))
 	compressionStats = contextcompression.SanitizeStats(compressionStats)
 	req.Payload = compressedPayload
-	opts.OriginalRequest = cloneBytes(rawJSON)
 	opts.EnsureMetadata()["compression"] = compressionStats
 	req, opts, interceptErr = h.applyRequestInterceptorsAfterPluginExecutorRoute(execCtx, host, executorPluginID, entryProtocol, originalRequestedModel, lifecycle.requestID(), req, opts, execOptions.SkipInterceptorPluginID)
 	if interceptErr != nil {

@@ -33,6 +33,9 @@ func injectReplayedReasoning(payload []byte, provider string) []byte {
 	if len(payload) == 0 || !strings.Contains(string(payload), `"tool_calls"`) {
 		return payload
 	}
+	if strings.EqualFold(strings.TrimSpace(gjson.GetBytes(payload, "reasoning_effort").String()), "none") {
+		return payload
+	}
 	messages := gjson.GetBytes(payload, "messages")
 	if !messages.IsArray() {
 		return payload
@@ -46,7 +49,7 @@ func injectReplayedReasoning(payload []byte, provider string) []byte {
 		if !toolCalls.IsArray() || len(toolCalls.Array()) == 0 {
 			continue
 		}
-		if strings.TrimSpace(message.Get("reasoning_content").String()) != "" {
+		if rc := message.Get("reasoning_content"); rc.Exists() && rc.String() != "" {
 			continue
 		}
 		reasoning := ""
@@ -191,7 +194,7 @@ func injectReplayedReasoningForce(payload []byte, provider string) []byte {
 		if !toolCalls.IsArray() || len(toolCalls.Array()) == 0 {
 			continue
 		}
-		if strings.TrimSpace(message.Get("reasoning_content").String()) != "" {
+		if rc := message.Get("reasoning_content"); rc.Exists() && rc.String() != "" {
 			continue
 		}
 		reasoning := ""

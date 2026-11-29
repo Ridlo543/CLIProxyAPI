@@ -184,9 +184,13 @@ func (e *OpenAICompatExecutor) executeWithCredentials(ctx context.Context, auth 
 		sanitizeOpenAIResponsesReasoningEncryptedContentWithCompatModelAndBaseURLDoc(ctx, "openai compat executor", doc, true, resolveResponsesSignatureTargetModel(baseModel, req, opts), baseURL)
 	}
 	url := strings.TrimSuffix(baseURL, "/") + endpoint
+	if endpoint == chatCompletionsEndpoint {
+		if updated := injectReplayedReasoning(doc.Bytes(), e.Identifier()); len(updated) > 0 && !bytes.Equal(updated, doc.Bytes()) {
+			doc = ojson.NewDoc(updated)
+		}
+	}
 	helps.ApplyPayloadConfigWithRequestDoc(e.cfg, baseModel, to.String(), from.String(), "", doc, originalTranslated, requestedModel, requestPath, opts.Headers)
 	translated = doc.Bytes()
-
 	if endpoint == responsesEndpoint && !opts.Stream {
 		if updated, errSet := sjson.SetBytes(translated, "stream", true); errSet == nil {
 			translated = updated
@@ -217,13 +221,10 @@ func (e *OpenAICompatExecutor) executeWithCredentials(ctx context.Context, auth 
 		translated = translator.InjectSensitiveRequestFrame(requestedModel, translated, e.resolveCompatConfig(auth, req))
 	}
 	if endpoint == systemOneEndpoint {
-		translated = buildOpenCodeSystemOneRequest(baseModel, translated)
+		translated = buildCompatSystemOneRequest(baseURL, baseModel, translated)
 	}
 	reporter.SetTranslatedReasoningEffort(translated, to.String())
-	url = upstreamURL(baseURL, endpoint)
-	if endpoint == chatCompletionsEndpoint {
-		translated = injectReplayedReasoning(translated, e.Identifier())
-	}
+	url = systemOneUpstreamURL(baseURL, baseModel, endpoint)
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(translated))
 	if err != nil {
 		return resp, err
@@ -325,7 +326,10 @@ func (e *OpenAICompatExecutor) executeWithCredentials(ctx context.Context, auth 
 		}
 	}
 	if endpoint == systemOneEndpoint {
-		body = wrapSystemOneAsChatCompletion(body, baseModel)
+		body = unwrapCompatSystemOneResponse(baseURL, body)
+		if !isSystemOneRequestPath(requestPath) {
+			body = wrapSystemOneAsChatCompletion(body, baseModel)
+		}
 	}
 	if endpoint == chatCompletionsEndpoint || endpoint == systemOneEndpoint {
 		rememberReasoningFromChatCompletion(body, e.Identifier())
@@ -514,9 +518,13 @@ func (e *OpenAICompatExecutor) executeStreamWithCredentials(ctx context.Context,
 	helps.SetBoolIfDifferentDoc(doc, "stream_options.include_usage", true)
 
 	url := strings.TrimSuffix(baseURL, "/") + endpoint
+	if endpoint == chatCompletionsEndpoint {
+		if updated := injectReplayedReasoning(doc.Bytes(), e.Identifier()); len(updated) > 0 && !bytes.Equal(updated, doc.Bytes()) {
+			doc = ojson.NewDoc(updated)
+		}
+	}
 	helps.ApplyPayloadConfigWithRequestDoc(e.cfg, baseModel, to.String(), from.String(), "", doc, originalTranslated, requestedModel, requestPath, opts.Headers)
 	translated = doc.Bytes()
-
 	if endpoint == responsesEndpoint {
 		if updated, errDelete := sjson.DeleteBytes(translated, "stream_options"); errDelete == nil {
 			translated = updated
@@ -537,13 +545,10 @@ func (e *OpenAICompatExecutor) executeStreamWithCredentials(ctx context.Context,
 		translated = translator.InjectSensitiveRequestFrame(requestedModel, translated, e.resolveCompatConfig(auth, req))
 	}
 	if endpoint == systemOneEndpoint {
-		translated = buildOpenCodeSystemOneRequest(baseModel, translated)
+		translated = buildCompatSystemOneRequest(baseURL, baseModel, translated)
 	}
 	reporter.SetTranslatedReasoningEffort(translated, to.String())
-	url = upstreamURL(baseURL, endpoint)
-	if endpoint == chatCompletionsEndpoint {
-		translated = injectReplayedReasoning(translated, e.Identifier())
-	}
+	url = systemOneUpstreamURL(baseURL, baseModel, endpoint)
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(translated))
 	if err != nil {
 		return nil, err
@@ -638,6 +643,7 @@ func (e *OpenAICompatExecutor) executeStreamWithCredentials(ctx context.Context,
 		if endpoint == systemOneEndpoint {
 			rawBody, errRead := io.ReadAll(httpResp.Body)
 			if errRead == nil {
+				rawBody = unwrapCompatSystemOneResponse(baseURL, rawBody)
 				streamReader = bytes.NewReader(wrapSystemOneAsChatSSE(rawBody, baseModel))
 			}
 		}
@@ -1942,6 +1948,73 @@ func isOpenCodeZenSystemOneModel(baseModel string) bool {
 	return strings.HasPrefix(lower, "jev-") || lower == "jev"
 }
 
+func isLiquidAIUpstream(baseURL string) bool {
+	return strings.Contains(strings.ToLower(strings.TrimSpace(baseURL)), "api.liquid.ai")
+}
+
+func isBasetenUpstream(baseURL string) bool {
+	return strings.Contains(strings.ToLower(strings.TrimSpace(baseURL)), "baseten.co")
+}
+
+func isCloudflareUpstream(baseURL string) bool {
+	return strings.Contains(strings.ToLower(strings.TrimSpace(baseURL)), "api.cloudflare.com")
+}
+
+func isLiquidDecisionModel(baseModel string) bool {
+	lower := strings.ToLower(strings.TrimSpace(baseModel))
+	if idx := strings.LastIndex(lower, "/"); idx >= 0 {
+		lower = lower[idx+1:]
+	}
+	return lower == "d1" || strings.HasPrefix(lower, "d1.") || strings.HasPrefix(lower, "d1-") || strings.HasPrefix(lower, "d1:")
+}
+
+func isBasetenDecisionModel(baseModel string) bool {
+	lower := strings.ToLower(strings.TrimSpace(baseModel))
+	if strings.HasPrefix(lower, "decision-models/") {
+		return true
+	}
+	if idx := strings.LastIndex(lower, "/"); idx >= 0 {
+		lower = lower[idx+1:]
+	}
+	for _, prefix := range []string{"bison", "groundhog", "elephant", "mammoth", "joey", "baseten-bison", "baseten-groundhog", "baseten-elephant", "baseten-mammoth", "baseten-joey"} {
+		if lower == prefix || strings.HasPrefix(lower, prefix+"-") {
+			return true
+		}
+	}
+	return false
+}
+
+func isCloudflareClefModel(baseModel string) bool {
+	lower := strings.ToLower(strings.TrimSpace(baseModel))
+	if strings.HasPrefix(lower, "@cf/cloudflare/clef") {
+		return true
+	}
+	if idx := strings.LastIndex(lower, "/"); idx >= 0 {
+		lower = lower[idx+1:]
+	}
+	return lower == "clef" || strings.HasPrefix(lower, "clef-")
+}
+
+func isCompatSystemOneModel(baseURL, baseModel string) bool {
+	switch {
+	case isOpenCodeZenUpstream(baseURL) && isOpenCodeZenSystemOneModel(baseModel):
+		return true
+	case isLiquidAIUpstream(baseURL) && isLiquidDecisionModel(baseModel):
+		return true
+	case isBasetenUpstream(baseURL) && isBasetenDecisionModel(baseModel):
+		return true
+	case isCloudflareUpstream(baseURL) && isCloudflareClefModel(baseModel):
+		return true
+	default:
+		return false
+	}
+}
+
+func isSystemOneRequestPath(requestPath string) bool {
+	p := strings.ToLower(strings.TrimSpace(requestPath))
+	return strings.HasSuffix(p, "/systemone") || strings.HasSuffix(p, "/decisions")
+}
+
 func applyOpenCodeZenHeaders(httpReq *http.Request, baseURL, apiKey string) {
 	if httpReq == nil || !isOpenCodeZenUpstream(baseURL) {
 		return
@@ -1974,7 +2047,7 @@ func (e *OpenAICompatExecutor) upstreamProtocol(auth *cliproxyauth.Auth, req cli
 	switch {
 	case alt == "responses/compact":
 		return sdktranslator.FromString("openai-response"), responsesCompactEndpoint
-	case isOpenCodeZenUpstream(baseURL) && isOpenCodeZenSystemOneModel(baseModel):
+	case isCompatSystemOneModel(baseURL, baseModel):
 		return sdktranslator.FromString("openai"), systemOneEndpoint
 	case providerUsesResponsesProtocol(e.resolveCompatConfig(auth, req), baseModel, baseURL):
 		return sdktranslator.FromString("codex"), responsesEndpoint
@@ -2229,6 +2302,86 @@ func upstreamURL(baseURL, endpoint string) string {
 	}
 }
 
+func cloudflareClefModelNames(baseModel string) (fullPath, shortName string) {
+	lower := strings.ToLower(strings.TrimSpace(baseModel))
+	switch {
+	case strings.Contains(lower, "clef-omni"):
+		return "@cf/cloudflare/clef-omni", "clef-omni"
+	case strings.Contains(lower, "clef-flash"):
+		return "@cf/cloudflare/clef-flash", "clef-flash"
+	default:
+		return "@cf/cloudflare/clef", "clef"
+	}
+}
+
+func resolveBasetenDecisionModel(baseModel string) string {
+	trimmed := strings.TrimSpace(baseModel)
+	lower := strings.ToLower(trimmed)
+	if strings.HasPrefix(lower, "decision-models/") {
+		return trimmed
+	}
+	if idx := strings.LastIndex(lower, "/"); idx >= 0 {
+		lower = lower[idx+1:]
+	}
+	switch {
+	case lower == "bison" || lower == "bison-1" || strings.HasPrefix(lower, "baseten-bison"):
+		return "decision-models/baseten-bison-latest"
+	case lower == "groundhog" || lower == "groundhog-1" || strings.HasPrefix(lower, "baseten-groundhog"):
+		return "decision-models/baseten-groundhog-latest"
+	case lower == "elephant" || lower == "elephant-1" || strings.HasPrefix(lower, "baseten-elephant"):
+		return "decision-models/baseten-elephant-9b-latest"
+	case lower == "mammoth" || lower == "mammoth-1" || strings.HasPrefix(lower, "baseten-mammoth"):
+		return "decision-models/baseten-mammoth-27b-latest"
+	case lower == "joey" || lower == "joey-1" || strings.HasPrefix(lower, "baseten-joey"):
+		return "decision-models/baseten-joey-2b-latest"
+	default:
+		return trimmed
+	}
+}
+
+func systemOneUpstreamURL(baseURL, baseModel, endpoint string) string {
+	if endpoint != systemOneEndpoint {
+		return upstreamURL(baseURL, endpoint)
+	}
+	trimmed := strings.TrimSuffix(strings.TrimSpace(baseURL), "/")
+	lower := strings.ToLower(trimmed)
+	switch {
+	case isLiquidAIUpstream(trimmed):
+		if strings.HasSuffix(lower, "/decisions/v1") {
+			return trimmed + "/systemone"
+		}
+		if strings.HasSuffix(lower, "/decisions") {
+			return trimmed + "/v1/systemone"
+		}
+		if idx := strings.Index(lower, "/openai"); idx >= 0 {
+			return trimmed[:idx] + "/decisions/v1/systemone"
+		}
+		return trimmed + "/decisions/v1/systemone"
+	case isCloudflareUpstream(trimmed):
+		fullPath, _ := cloudflareClefModelNames(baseModel)
+		if idx := strings.Index(lower, "/ai/v1"); idx >= 0 {
+			return trimmed[:idx] + "/ai/run/" + fullPath
+		}
+		if strings.HasSuffix(lower, "/ai") {
+			return trimmed + "/run/" + fullPath
+		}
+		return trimmed + "/run/" + fullPath
+	default:
+		return upstreamURL(baseURL, endpoint)
+	}
+}
+
+func unwrapCompatSystemOneResponse(baseURL string, body []byte) []byte {
+	if !isCloudflareUpstream(baseURL) {
+		return body
+	}
+	res := gjson.GetBytes(body, "result")
+	if res.Exists() && res.IsObject() && res.Get("answers").Exists() {
+		return []byte(res.Raw)
+	}
+	return body
+}
+
 func responsesBodyIsSSE(contentType string, body []byte) bool {
 	if strings.Contains(contentType, "text/event-stream") {
 		return true
@@ -2386,6 +2539,255 @@ func buildOpenCodeSystemOneRequest(baseModel string, payload []byte) []byte {
 		return out
 	}
 	return payload
+}
+
+func buildCompatSystemOneRequest(baseURL, baseModel string, payload []byte) []byte {
+	if isOpenCodeZenUpstream(baseURL) {
+		return buildOpenCodeSystemOneRequest(baseModel, payload)
+	}
+
+	modelName := strings.TrimSpace(baseModel)
+	if isCloudflareUpstream(baseURL) {
+		_, modelName = cloudflareClefModelNames(baseModel)
+	} else if isBasetenUpstream(baseURL) {
+		modelName = resolveBasetenDecisionModel(baseModel)
+	} else if idx := strings.LastIndex(modelName, "/"); idx >= 0 {
+		modelName = modelName[idx+1:]
+	}
+
+	var rawMap map[string]any
+	if err := json.Unmarshal(payload, &rawMap); err == nil && rawMap != nil {
+		if _, hasQ := rawMap["questions"]; hasQ {
+			reqObj := map[string]any{
+				"model": modelName,
+			}
+			stateVal, hasState := rawMap["state"]
+			if !hasState || stateVal == nil {
+				if inputVal, ok := rawMap["input"]; ok && inputVal != nil {
+					stateVal = inputVal
+					hasState = true
+				}
+			}
+
+			var extractedImages []any
+			var extractedAudio []any
+			var extractedVideos []any
+			if imgs, ok := rawMap["images"].([]any); ok {
+				extractedImages = append(extractedImages, imgs...)
+			}
+			if aud, ok := rawMap["audio"].([]any); ok {
+				extractedAudio = append(extractedAudio, aud...)
+			}
+			if vids, ok := rawMap["videos"].([]any); ok {
+				extractedVideos = append(extractedVideos, vids...)
+			}
+			if vid, ok := rawMap["video"]; ok && vid != nil {
+				extractedVideos = append(extractedVideos, vid)
+			}
+
+			// Normalize array state blocks (e.g. [{type:"text",text:...}, {type:"image",data:...,mime_type:...}, {type:"image_url",...}])
+			// into each provider's native multimodal schema.
+			if stateArr, okArr := stateVal.([]any); okArr {
+				var textParts []string
+				var basetenParts []any
+				for _, item := range stateArr {
+					blk, okBlk := item.(map[string]any)
+					if !okBlk {
+						continue
+					}
+					bType := strings.ToLower(strings.TrimSpace(fmt.Sprint(blk["type"])))
+					switch bType {
+					case "text", "input_text":
+						if txt, okT := blk["text"].(string); okT && strings.TrimSpace(txt) != "" {
+							textParts = append(textParts, txt)
+							basetenParts = append(basetenParts, map[string]any{"type": "text", "text": txt})
+						}
+					case "image", "input_image", "image_url":
+						dataURL := extractCompatMediaDataURL(blk, "image/png")
+						if dataURL != "" {
+							extractedImages = append(extractedImages, dataURL)
+							basetenParts = append(basetenParts, map[string]any{
+								"type":      "image_url",
+								"image_url": map[string]any{"url": dataURL},
+							})
+						}
+					case "audio", "input_audio":
+						dataURL := extractCompatMediaDataURL(blk, "audio/wav")
+						if dataURL != "" {
+							extractedAudio = append(extractedAudio, dataURL)
+						}
+					case "video", "input_video", "video_url":
+						dataURL := extractCompatMediaDataURL(blk, "video/mp4")
+						if dataURL != "" {
+							extractedVideos = append(extractedVideos, dataURL)
+						}
+					}
+				}
+				if isBasetenUpstream(baseURL) && len(basetenParts) > 0 {
+					stateVal = map[string]any{
+						"messages": []any{
+							map[string]any{"role": "user", "content": basetenParts},
+						},
+					}
+				} else if len(textParts) > 0 {
+					stateVal = strings.Join(textParts, "\n")
+				} else {
+					stateVal = ""
+				}
+			} else if isBasetenUpstream(baseURL) && len(extractedImages) > 0 {
+				var basetenParts []any
+				if s, okS := stateVal.(string); okS && strings.TrimSpace(s) != "" {
+					basetenParts = append(basetenParts, map[string]any{"type": "text", "text": s})
+				}
+				for _, img := range extractedImages {
+					if u := compatMediaItemToDataURL(img, "image/png"); u != "" {
+						basetenParts = append(basetenParts, map[string]any{
+							"type":      "image_url",
+							"image_url": map[string]any{"url": u},
+						})
+					}
+				}
+				if len(basetenParts) > 0 {
+					stateVal = map[string]any{
+						"messages": []any{
+							map[string]any{"role": "user", "content": basetenParts},
+						},
+					}
+					extractedImages = nil
+				}
+			}
+
+			if hasState && stateVal != nil {
+				reqObj["state"] = stateVal
+			} else if isCloudflareUpstream(baseURL) {
+				reqObj["state"] = ""
+			}
+			if len(extractedImages) > 0 && !isBasetenUpstream(baseURL) {
+				reqObj["images"] = extractedImages
+			}
+			if len(extractedAudio) > 0 {
+				reqObj["audio"] = extractedAudio
+			}
+			if len(extractedVideos) > 0 {
+				reqObj["videos"] = extractedVideos
+			}
+			if tier, ok := rawMap["service_tier"]; ok && tier != nil {
+				reqObj["service_tier"] = tier
+			}
+			if maxLen, ok := rawMap["max_len"]; ok && maxLen != nil {
+				reqObj["max_len"] = maxLen
+			}
+			if qMap, ok := rawMap["questions"].(map[string]any); ok {
+				normQ := make(map[string]any, len(qMap))
+				for k, v := range qMap {
+					qObj, okObj := v.(map[string]any)
+					if !okObj {
+						normQ[k] = v
+						continue
+					}
+					cloned := make(map[string]any, len(qObj))
+					for qk, qv := range qObj {
+						cloned[qk] = qv
+					}
+					if qType, _ := cloned["type"].(string); strings.EqualFold(qType, "boolean") {
+						cloned["type"] = "noul"
+					}
+					if _, hasInst := cloned["instructions"]; !hasInst {
+						if prompt, okP := cloned["prompt"]; okP {
+							cloned["instructions"] = prompt
+						}
+					}
+					delete(cloned, "prompt")
+					if _, hasCrit := cloned["criteria"]; !hasCrit {
+						if opts, okOpts := cloned["options"].([]any); okOpts && len(opts) > 0 {
+							crit := make(map[string]any, len(opts))
+							for _, opt := range opts {
+								s := strings.TrimSpace(fmt.Sprint(opt))
+								if s != "" {
+									crit[s] = s
+								}
+							}
+							if len(crit) > 0 {
+								cloned["criteria"] = crit
+							}
+						}
+					}
+					delete(cloned, "options")
+					normQ[k] = cloned
+				}
+				reqObj["questions"] = normQ
+			} else {
+				reqObj["questions"] = rawMap["questions"]
+			}
+			if out, errMarshal := json.Marshal(reqObj); errMarshal == nil {
+				return out
+			}
+		}
+	}
+
+	// Fallback when called via /v1/chat/completions with messages only.
+	out := buildOpenCodeSystemOneRequest(modelName, payload)
+	if updated, errSet := sjson.SetBytes(out, "model", modelName); errSet == nil {
+		return updated
+	}
+	return out
+}
+
+func extractCompatMediaDataURL(blk map[string]any, defaultMime string) string {
+	if imgURL, ok := blk["image_url"].(map[string]any); ok {
+		if u, okU := imgURL["url"].(string); okU && strings.TrimSpace(u) != "" {
+			return strings.TrimSpace(u)
+		}
+	}
+	if u, ok := blk["image_url"].(string); ok && strings.TrimSpace(u) != "" {
+		return strings.TrimSpace(u)
+	}
+	if u, ok := blk["url"].(string); ok && strings.TrimSpace(u) != "" {
+		return strings.TrimSpace(u)
+	}
+	if u, ok := blk["uri"].(string); ok && strings.TrimSpace(u) != "" {
+		return strings.TrimSpace(u)
+	}
+	if data, ok := blk["data"].(string); ok && strings.TrimSpace(data) != "" {
+		trimmed := strings.TrimSpace(data)
+		if strings.HasPrefix(strings.ToLower(trimmed), "data:") {
+			return trimmed
+		}
+		mimeType, _ := blk["mime_type"].(string)
+		if strings.TrimSpace(mimeType) == "" {
+			mimeType, _ = blk["content_type"].(string)
+		}
+		if strings.TrimSpace(mimeType) == "" {
+			mimeType = defaultMime
+		}
+		return "data:" + strings.TrimSpace(mimeType) + ";base64," + trimmed
+	}
+	if b64, ok := blk["base64"].(string); ok && strings.TrimSpace(b64) != "" {
+		mimeType, _ := blk["content_type"].(string)
+		if strings.TrimSpace(mimeType) == "" {
+			mimeType = defaultMime
+		}
+		return "data:" + strings.TrimSpace(mimeType) + ";base64," + strings.TrimSpace(b64)
+	}
+	return ""
+}
+
+func compatMediaItemToDataURL(item any, defaultMime string) string {
+	switch v := item.(type) {
+	case string:
+		trimmed := strings.TrimSpace(v)
+		if trimmed == "" {
+			return ""
+		}
+		if strings.HasPrefix(strings.ToLower(trimmed), "data:") || strings.HasPrefix(strings.ToLower(trimmed), "http") {
+			return trimmed
+		}
+		return "data:" + defaultMime + ";base64," + trimmed
+	case map[string]any:
+		return extractCompatMediaDataURL(v, defaultMime)
+	default:
+		return ""
+	}
 }
 
 func wrapSystemOneAsChatCompletion(body []byte, baseModel string) []byte {

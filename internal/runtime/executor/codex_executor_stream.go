@@ -97,8 +97,7 @@ func (e *CodexExecutor) ExecuteStream(ctx context.Context, auth *cliproxyauth.Au
 	if hasReasoningSummaryDelivery {
 		_ = doc.Set("stream_options.reasoning_summary_delivery", reasoningSummaryDeliveryVal)
 	}
-	upstreamModel := strings.TrimSuffix(baseModel, "-review")
-	helps.SetStringIfDifferentDoc(doc, "model", upstreamModel)
+	helps.SetStringIfDifferentDoc(doc, "model", baseModel)
 	useSIWC := codexUseSIWCForRequest(ctx, auth, opts.Headers)
 	instructionsResult := ojson.GetBytesNoCopy(req.Payload, "instructions")
 	hasExplicitInstructions := instructionsResult.Exists() && strings.TrimSpace(instructionsResult.String()) != ""
@@ -141,7 +140,7 @@ func (e *CodexExecutor) ExecuteStream(ctx context.Context, auth *cliproxyauth.Au
 		return nil, errFinal
 	}
 	body = upstreamBody
-upstreamModel = strings.TrimSpace(doc.Get("model").String())
+	upstreamModel := strings.TrimSpace(doc.Get("model").String())
 	if upstreamModel != "" && upstreamModel != baseModel {
 		reporter.SetUpstreamModel(upstreamModel)
 	}

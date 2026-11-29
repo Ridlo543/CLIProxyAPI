@@ -124,13 +124,23 @@ func FetchAntigravityAvailableModels(ctx context.Context, req AntigravityModelPr
 			return http.ErrUseLastResponse
 		},
 	}
-	transport, errProxy := newAntigravityProbeTransport(req.ProxyURL)
-	if errProxy != nil {
-		return AntigravityModelCapabilityHints{}, AntigravityProbeStatusTransientError
-	}
-	if transport != nil {
-		client.Transport = transport
-		defer transport.CloseIdleConnections()
+	if rt, ok := ctx.Value("cliproxy.roundtripper").(http.RoundTripper); ok && rt != nil {
+		if t, isHTTPTransport := rt.(*http.Transport); isHTTPTransport && t != nil {
+			cloned := configureAntigravityHTTP11Transport(t.Clone())
+			client.Transport = cloned
+			defer cloned.CloseIdleConnections()
+		} else {
+			client.Transport = rt
+		}
+	} else {
+		transport, errProxy := newAntigravityProbeTransport(req.ProxyURL)
+		if errProxy != nil {
+			return AntigravityModelCapabilityHints{}, AntigravityProbeStatusTransientError
+		}
+		if transport != nil {
+			client.Transport = transport
+			defer transport.CloseIdleConnections()
+		}
 	}
 
 	doc := ojson.NewDoc([]byte("{}"))

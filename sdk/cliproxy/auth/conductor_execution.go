@@ -345,6 +345,7 @@ func (m *Manager) Execute(ctx context.Context, providers []string, req cliproxye
 	ctx = coreusage.CaptureIdentity(ctx)
 	ctx = contextWithInFlightScope(ctx, scope)
 	ctx = withRequestRefusedAuths(ctx)
+	ctx = withZeroOutputFailureCounter(ctx)
 	ctx = withAntigravityAttemptedModels(ctx)
 	normalized := m.normalizeProviders(providers)
 	if len(normalized) == 0 {
@@ -609,6 +610,7 @@ func (m *Manager) ExecuteStream(ctx context.Context, providers []string, req cli
 	ctx = coreusage.CaptureIdentity(ctx)
 	ctx = contextWithInFlightScope(ctx, scope)
 	ctx = withRequestRefusedAuths(ctx)
+	ctx = withZeroOutputFailureCounter(ctx)
 	ctx = withAntigravityAttemptedModels(ctx)
 	if m.HomeEnabled() {
 		if unlockSession := m.lockHomeWebsocketSession(ctx, opts); unlockSession != nil {
@@ -1026,6 +1028,31 @@ func prepareRequestAfterAuth(ctx context.Context, executor ProviderExecutor, aut
 	return req, opts, nil
 }
 
+type zeroOutputFailureCounterContextKey struct{}
+
+func withZeroOutputFailureCounter(ctx context.Context) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if _, ok := ctx.Value(zeroOutputFailureCounterContextKey{}).(*atomic.Int32); ok {
+		return ctx
+	}
+	return context.WithValue(ctx, zeroOutputFailureCounterContextKey{}, &atomic.Int32{})
+}
+
+func recordZeroOutputFailure(ctx context.Context, local *int) int32 {
+	if ctx != nil {
+		if counter, ok := ctx.Value(zeroOutputFailureCounterContextKey{}).(*atomic.Int32); ok && counter != nil {
+			return counter.Add(1)
+		}
+	}
+	if local != nil {
+		*local++
+		return int32(*local)
+	}
+	return 1
+}
+
 func requestToFormat(provider string, executor ProviderExecutor, req cliproxyexecutor.Request, opts cliproxyexecutor.Options) sdktranslator.Format {
 	resolver, ok := executor.(requestToFormatResolver)
 	if ok && resolver != nil {
@@ -1254,6 +1281,7 @@ func (m *Manager) executeMixedOnce(ctx context.Context, providers []string, req 
 	lastAttemptedAuthID := ""
 	var lastErr error
 	var upstreamErr error
+	zeroOutputFailures := 0
 	for {
 		if maxRetryCredentials > 0 && len(attempted) >= maxRetryCredentials {
 			if lastErr != nil {
@@ -1564,6 +1592,11 @@ func (m *Manager) executeMixedOnce(ctx context.Context, providers []string, req 
 			}
 			if isResponsesCompactRequestFaultError(opts, authErr) || isRequestInvalidError(authErr) {
 				return cliproxyexecutor.Response{}, authErr
+			}
+			if isGeminiZeroOutputError(authErr) {
+				if recordZeroOutputFailure(ctx, &zeroOutputFailures) >= 2 {
+					return cliproxyexecutor.Response{}, wrapRequestStopError(authErr)
+				}
 			}
 			lastErr = keepPreferredCandidateError(lastErr, authErr)
 			if homeMode {
@@ -1923,6 +1956,7 @@ func (m *Manager) executeStreamMixedOnce(ctx context.Context, providers []string
 	var lastErr error
 	var upstreamErr error
 	var roundTiming homeRetryRoundTiming
+	zeroOutputFailures := 0
 	for {
 		allowSameAuthRetry := homeMode && homeSameAuthRetryPending && lastHomeAuthID != "" && homeSameAuthRetries[lastHomeAuthID] == 0
 		if maxRetryCredentials > 0 && len(attempted) >= maxRetryCredentials && !allowSameAuthRetry {
@@ -2252,9 +2286,6 @@ func (m *Manager) executeStreamMixedOnce(ctx context.Context, providers []string
 		}
 		streamResult, errStream := m.executeStreamWithModelPool(execCtx, executor, auth, provider, execReq, execOpts, routeModel, streamExecutionModel, models, pooled, aliasResult, routing, !homeMode || selection != nil, selection != nil)
 		if errStream != nil {
-			if isRequestTerminatedError(errStream) {
-				return nil, errStream
-			}
 			if isCredentialTerminatedError(errStream) {
 				recordRequestRefusedAuth(ctx, auth.ID)
 				if selection != nil {
@@ -2302,6 +2333,11 @@ func (m *Manager) executeStreamMixedOnce(ctx context.Context, providers []string
 			if errCtx := execCtx.Err(); errCtx != nil && ctx != nil && ctx.Err() != nil {
 				return nil, errCtx
 			}
+			if isGeminiZeroOutputError(errStream) {
+				if recordZeroOutputFailure(ctx, &zeroOutputFailures) >= 2 {
+					return nil, wrapRequestStopError(errStream)
+				}
+			}
 			lastErr = keepPreferredCandidateError(lastErr, errStream)
 			if homeMode {
 				roundTiming.Observe(errStream)
@@ -2319,6 +2355,17 @@ func (m *Manager) executeStreamMixedOnce(ctx context.Context, providers []string
 		}
 		return streamResult, nil
 	}
+}
+
+func isGeminiZeroOutputError(err error) bool {
+	if err == nil || statusCodeFromError(err) != http.StatusBadGateway {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "upstream stream closed with zero output") ||
+		strings.Contains(msg, "upstream returned zero output with finishreason") ||
+		strings.Contains(msg, "gemini stream closed with zero output") ||
+		strings.Contains(msg, "gemini response finished with")
 }
 
 func shouldExcludeHomeAuthAfterStreamError(ctx context.Context, _ *Auth, err error) bool {

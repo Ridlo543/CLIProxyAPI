@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io"
 	"net/http"
 	"strings"
 
@@ -83,7 +82,6 @@ func (e *AntigravityExecutor) ExecuteStream(ctx context.Context, auth *cliproxya
 	finalize := helps.NewPayloadFinalizerWithSourceModels(e.cfg, e.Identifier(), selection.ID, "antigravity", "request", prepared.originalTranslated, req, opts, baseModel)
 	ctx = helps.WithPayloadFinalizer(ctx, finalize)
 	e.obfuscateSensitiveWordsDoc(doc)
-	_ = relocateAntigravityClientSystemPrompt(doc, from, selection.ID)
 	if modified := e.injectSystemInstruction(ctx, opts, selection.ID, doc.Bytes()); len(modified) > 0 {
 		doc = ojson.NewDoc(modified)
 	}
@@ -92,7 +90,7 @@ func (e *AntigravityExecutor) ExecuteStream(ctx context.Context, auth *cliproxya
 
 	useCredits := cliproxyauth.AntigravityCreditsRequested(ctx) && antigravityCreditsRetryEnabled(e.cfg)
 
-	baseURL := resolveAntigravityRequestBaseURL(auth, baseModel)
+	baseURL := resolveAntigravityRequestBaseURL(auth)
 	httpClient := newAntigravityHTTPClient(ctx, e.cfg, auth, 0)
 	httpClient = reporter.TrackHTTPClient(httpClient)
 
@@ -124,34 +122,25 @@ func (e *AntigravityExecutor) ExecuteStream(ctx context.Context, auth *cliproxya
 	}
 	translated = requestPayload
 	reporter.SetTranslatedRequestMetadata(requestPayload, to.String())
-	httpResp, errDo := helps.WithAntigravityHTTPClientTrace(httpClient, auth, "generate_stream").Do(httpReq)
+	httpResp, bodyBytes, requestPayload, replayRequestPayload, errDo := e.doAntigravityWithPromptRejectionRetry(
+		ctx, auth, httpClient, "generate_stream", prepared.token, baseURL, selection.ID, doc, httpReq, requestPayload, replayScope, replayRequestPayload,
+		func(retryPayload []byte) { reporter.SetTranslatedRequestMetadata(retryPayload, to.String()) },
+	)
+	translated = requestPayload
 	if errDo != nil {
-		helps.RecordAPIResponseError(ctx, e.cfg, errDo)
 		if errors.Is(errDo, context.Canceled) || errors.Is(errDo, context.DeadlineExceeded) {
 			return nil, errDo
 		}
-		err = errDo
-		return nil, err
-	}
-	helps.RecordAPIResponseMetadata(ctx, e.cfg, httpResp.StatusCode, httpResp.Header.Clone())
-	if httpResp.StatusCode < http.StatusOK || httpResp.StatusCode >= http.StatusMultipleChoices {
-		bodyBytes, errRead := io.ReadAll(httpResp.Body)
-		if errClose := httpResp.Body.Close(); errClose != nil {
-			log.Errorf("antigravity executor: close response body error: %v", errClose)
-		}
-		if errRead != nil {
-			helps.RecordAPIResponseError(ctx, e.cfg, errRead)
-			if errors.Is(errRead, context.Canceled) || errors.Is(errRead, context.DeadlineExceeded) {
-				err = errRead
-				return nil, err
-			}
+		if httpResp != nil {
 			if errCtx := ctx.Err(); errCtx != nil {
 				err = errCtx
 				return nil, err
 			}
-			err = errRead
-			return nil, err
 		}
+		err = errDo
+		return nil, err
+	}
+	if httpResp.StatusCode < http.StatusOK || httpResp.StatusCode >= http.StatusMultipleChoices {
 		err = e.applyAntigravityUpstreamError(ctx, auth, selection.ID, useCredits, replayScope, httpResp.StatusCode, httpResp.Header, bodyBytes)
 		return nil, err
 	}
@@ -234,6 +223,7 @@ func (e *AntigravityExecutor) ExecuteStream(ctx context.Context, auth *cliproxya
 		failZeroOutput := func(finishReason string) bool {
 			translatedClaudeErr = nil
 			streamErr = newGeminiZeroOutputStatusErr(helps.GeminiZeroOutputErrorMessage(responseFormat, finishReason))
+			log.Warnf("antigravity executor: zero-output stream failure model=%s auth=%s finishReason=%q", selection.ID, antigravityAuthID(auth), finishReason)
 			stopDeliverySupport()
 			helps.RecordAPIResponseError(ctx, e.cfg, streamErr)
 			if !streamUsage.PublishFailure(ctx, reporter, streamErr) {

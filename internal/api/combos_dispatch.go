@@ -24,6 +24,7 @@ import (
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/combos"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/util"
 	sdkhandlers "github.com/router-for-me/CLIProxyAPI/v8/sdk/api/handlers"
 )
 
@@ -527,6 +528,10 @@ func (s *Server) combosAugmentModels(next gin.HandlerFunc) gin.HandlerFunc {
 							"max_tokens":            maxTok,
 							"outputTokenLimit":      maxTok,
 						}
+						if len(m.InputModalities) > 0 {
+							entry["input_modalities"] = m.InputModalities
+							entry["input"] = m.InputModalities
+						}
 						if isAnthropic {
 							entry["type"] = "model"
 							entry["display_name"] = namespacedID
@@ -549,6 +554,10 @@ func (s *Server) combosAugmentModels(next gin.HandlerFunc) gin.HandlerFunc {
 							"max_tokens":            maxTok,
 							"outputTokenLimit":      maxTok,
 						}
+						if len(m.InputModalities) > 0 {
+							entry["input_modalities"] = m.InputModalities
+							entry["input"] = m.InputModalities
+						}
 						if isAnthropic {
 							entry["type"] = "model"
 							entry["display_name"] = bareName
@@ -556,6 +565,37 @@ func (s *Server) combosAugmentModels(next gin.HandlerFunc) gin.HandlerFunc {
 						}
 						existingIDs[bareName] = struct{}{}
 						data = append(data, entry)
+					}
+
+					if aliasName := strings.TrimSpace(m.Alias); aliasName != "" && aliasName != bareName {
+						aliasNamespaced := provName + "/" + aliasName
+						for _, candidateID := range []string{aliasNamespaced, aliasName} {
+							if _, exists := existingIDs[candidateID]; !exists {
+								entry := map[string]any{
+									"id":                    candidateID,
+									"object":                "model",
+									"owned_by":              provName,
+									"type":                  "openai-compatibility",
+									"context_length":        ctxLen,
+									"max_context_length":    ctxLen,
+									"inputTokenLimit":       ctxLen,
+									"max_completion_tokens": maxTok,
+									"max_tokens":            maxTok,
+									"outputTokenLimit":      maxTok,
+								}
+								if len(m.InputModalities) > 0 {
+									entry["input_modalities"] = m.InputModalities
+									entry["input"] = m.InputModalities
+								}
+								if isAnthropic {
+									entry["type"] = "model"
+									entry["display_name"] = candidateID
+									entry["max_input_tokens"] = ctxLen
+								}
+								existingIDs[candidateID] = struct{}{}
+								data = append(data, entry)
+							}
+						}
 					}
 				}
 			}
@@ -1238,14 +1278,20 @@ func EnrichModelCapabilities(d map[string]any) {
 		return
 	}
 
-	// 2. System One / Decision / Jev Models (POST /v1/systemone)
-	if lower == "systemone" ||
-		strings.HasPrefix(lower, "systemone") ||
-		strings.Contains(lower, "jev") ||
-		strings.Contains(lower, "openjev") ||
-		strings.Contains(lower, "laya") {
+	// 2. System One / Decision / Jev / Clef / Bison / d1.2 Models
+	if util.IsGeminiDecisionModel(lower) {
 		d["category"] = "systemone"
-		d["endpoints"] = []string{"/v1/systemone", "/v1/chat/completions"}
+		d["endpoints"] = []string{"/v1/systemone", "/v1/decisions", "/v1beta/decisions", "/v1/chat/completions"}
+		d["capabilities"] = map[string]any{
+			"system_one":       true,
+			"decision":         true,
+			"chat_completions": true,
+		}
+		return
+	}
+	if util.IsSystemOneModel(lower) {
+		d["category"] = "systemone"
+		d["endpoints"] = []string{"/v1/systemone", "/v1/decisions", "/v1/chat/completions"}
 		d["capabilities"] = map[string]any{
 			"system_one":       true,
 			"decision":         true,

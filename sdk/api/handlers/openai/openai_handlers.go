@@ -221,9 +221,15 @@ func (h *OpenAIAPIHandler) SystemOne(c *gin.Context) {
 		modelName = "systemone"
 		rawJSON, _ = ojson.SetBytes(rawJSON, "model", modelName)
 	}
+	if strings.HasPrefix(modelName, "models/") && len(modelName) > len("models/") {
+		modelName = strings.TrimPrefix(modelName, "models/")
+		rawJSON, _ = ojson.SetBytes(rawJSON, "model", modelName)
+	}
 	// If the payload has state & questions (TypeSafe format) but no messages array,
 	// synthesize messages so general LLM fallback providers (Gemini, Claude) can also process it cleanly.
-	if !ojson.GetBytesNoCopy(rawJSON, "messages").Exists() {
+	// Skip synthesis for native SystemOne / Decision models so structured/multimodal inputs
+	// (images, audio, video, PDFs, Gemini parts, Liquid/Baseten/Cloudflare state) are never flattened.
+	if !ojson.GetBytesNoCopy(rawJSON, "messages").Exists() && !util.IsNativeSystemOneModel(modelName) {
 		state := ojson.GetBytesNoCopy(rawJSON, "state").String()
 		questionsResult := ojson.GetBytesNoCopy(rawJSON, "questions")
 		qSummary := ""

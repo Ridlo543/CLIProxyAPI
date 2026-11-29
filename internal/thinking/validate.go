@@ -76,7 +76,7 @@ func ValidateConfig(config ThinkingConfig, modelInfo *registry.ModelInfo, fromFo
 	}
 	userDefined := modelInfo.UserDefined
 	sameFamily := isSameProviderFamily(fromFormat, toFormat)
-	allowClampUnsupported := !sameFamily || (modelFamilyMismatch && !userDefined) || (fromSuffix && !userDefined)
+	allowClampUnsupported := !sameFamily || (modelFamilyMismatch && !userDefined) || (fromSuffix && !userDefined && modelInfo != nil && strings.EqualFold(strings.TrimSpace(modelInfo.Type), "openai-compatibility"))
 
 	// strictBudget determines whether to enforce strict budget range validation.
 	// This applies when: (1) config comes from request body (not suffix), (2) source format is known,

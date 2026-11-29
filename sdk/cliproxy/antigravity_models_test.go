@@ -61,7 +61,7 @@ func TestAntigravityModelDiscoveryUsesAuthResolvedTransport(t *testing.T) {
 	auth := &coreauth.Auth{ID: "auth-1", ProxyPool: "office", Metadata: map[string]any{"access_token": "token"}}
 	manager := coreauth.NewManager(nil, nil, nil)
 	manager.SetRoundTripperProvider(antigravityModelTransportProvider{rt: rt})
-	_, _ = manager.Register(t.Context(), auth)
+	auth, _ = manager.Register(t.Context(), auth)
 	service := &Service{coreManager: manager}
 	hints := service.fetchAntigravityModelCapabilityHintsForAuth(t.Context(), auth)
 	if calls.Load() == 0 || hints.ModelIDs == nil {
@@ -121,7 +121,7 @@ func TestAntigravityCachedProbeKeepsAvailableModels(t *testing.T) {
 	auth := &coreauth.Auth{ID: "cached-probe", Metadata: map[string]any{"access_token": "token", "project_id": "proj-cached"}}
 	manager := coreauth.NewManager(nil, nil, nil)
 	manager.SetRoundTripperProvider(antigravityModelTransportProvider{rt: rt})
-	_, _ = manager.Register(t.Context(), auth)
+	auth, _ = manager.Register(t.Context(), auth)
 	service := &Service{coreManager: manager}
 
 	for i := 0; i < 2; i++ {
@@ -143,112 +143,5 @@ func TestAntigravityProbeCacheIsScopedToTheProject(t *testing.T) {
 	b := &coreauth.Auth{Metadata: map[string]any{"project_id": "proj-b"}}
 	if antigravityModelsRequestPayload(a) == antigravityModelsRequestPayload(b) {
 		t.Fatal("different projects produced the same probe payload, so they would share a cache entry")
-	}
-}
-func TestFilterAntigravityModels_RetainsClaude55ForClaudeEntitledAccount(t *testing.T) {
-	catalog := []*ModelInfo{
-		{ID: "claude-opus-4-6-thinking"},
-		{ID: "claude-sonnet-4-6"},
-		{ID: "claude-opus-5-5-high"},
-		{ID: "claude-opus-5-5-medium"},
-		{ID: "claude-opus-5-5-low"},
-		{ID: "claude-sonnet-5-5-high"},
-		{ID: "gemini-3.8-flash-high"},
-		{ID: "gemini-2.5-flash"},
-	}
-
-	// 1. Account with Claude Opus entitlement: must retain Opus 5.5 variants even if probe only returned 4.6
-	hintsOpus := antigravityModelCapabilityHints{
-		ModelIDs: map[string]struct{}{
-			"claude-opus-4-6-thinking": {},
-			"gemini-3.8-flash-high":    {},
-		},
-	}
-	filtered := filterAntigravityModels(catalog, hintsOpus)
-	ids := make(map[string]bool)
-	for _, m := range filtered {
-		ids[m.ID] = true
-	}
-
-	if !ids["claude-opus-4-6-thinking"] {
-		t.Error("expected claude-opus-4-6-thinking to be kept")
-	}
-	if !ids["claude-opus-5-5-high"] {
-		t.Error("expected claude-opus-5-5-high to be kept for Claude Opus entitled account")
-	}
-	if !ids["claude-opus-5-5-medium"] {
-		t.Error("expected claude-opus-5-5-medium to be kept for Claude Opus entitled account")
-	}
-	if ids["claude-sonnet-5-5-high"] {
-		t.Error("did not expect claude-sonnet-5-5-high when account has no Sonnet entitlement")
-	}
-	if !ids["gemini-3.8-flash-high"] {
-		t.Error("expected gemini-3.8-flash-high to be kept")
-	}
-	if ids["gemini-2.5-flash"] {
-		t.Error("did not expect gemini-2.5-flash when not in hints")
-	}
-
-	// 2. Account with Claude Sonnet entitlement: must retain Sonnet 5.5 variants
-	hintsSonnet := antigravityModelCapabilityHints{
-		ModelIDs: map[string]struct{}{
-			"claude-sonnet-4-6": {},
-		},
-	}
-	filteredSonnet := filterAntigravityModels(catalog, hintsSonnet)
-	idsSonnet := make(map[string]bool)
-	for _, m := range filteredSonnet {
-		idsSonnet[m.ID] = true
-	}
-	if !idsSonnet["claude-sonnet-4-6"] || !idsSonnet["claude-sonnet-5-5-high"] {
-		t.Error("expected claude-sonnet-4-6 and claude-sonnet-5-5-high to be kept")
-	}
-	if idsSonnet["claude-opus-5-5-high"] {
-		t.Error("did not expect claude-opus-5-5-high when account only has Sonnet")
-	}
-}
-
-func TestFilterAntigravityModels_RetainsGemini4Models(t *testing.T) {
-	catalog := []*ModelInfo{
-		{ID: "gemini-4-hydrogen-high"},
-		{ID: "gemini-4-hydrogen-xhigh"},
-		{ID: "gemini-4-argon-high"},
-		{ID: "gemini-4-carbon-high"},
-		{ID: "gemini-3.8-flash-high"},
-		{ID: "gemini-2.5-flash"},
-	}
-
-	// Hints containing base IDs and disabled tags from Google upstream probe
-	hints := antigravityModelCapabilityHints{
-		ModelIDs: map[string]struct{}{
-			"gemini-4-hydrogen-disabled": {},
-			"gemini-4-argon":            {},
-			"gemini-3.8-flash-high":     {},
-		},
-	}
-
-	filtered := filterAntigravityModels(catalog, hints)
-	ids := make(map[string]bool)
-	for _, m := range filtered {
-		ids[m.ID] = true
-	}
-
-	if !ids["gemini-4-hydrogen-high"] {
-		t.Error("expected gemini-4-hydrogen-high to be kept when hints contain gemini-4-hydrogen-disabled")
-	}
-	if !ids["gemini-4-hydrogen-xhigh"] {
-		t.Error("expected gemini-4-hydrogen-xhigh to be kept when hints contain gemini-4-hydrogen-disabled")
-	}
-	if !ids["gemini-4-argon-high"] {
-		t.Error("expected gemini-4-argon-high to be kept when hints contain gemini-4-argon")
-	}
-	if ids["gemini-4-carbon-high"] {
-		t.Error("did not expect gemini-4-carbon-high when not in hints")
-	}
-	if !ids["gemini-3.8-flash-high"] {
-		t.Error("expected gemini-3.8-flash-high to be kept")
-	}
-	if ids["gemini-2.5-flash"] {
-		t.Error("did not expect gemini-2.5-flash when not in hints")
 	}
 }

@@ -353,3 +353,126 @@ func TestOpenCodeZenSystemOneStreamEndToEnd(t *testing.T) {
 		t.Fatalf("stream result missing q1 answers: %s", allChunks)
 	}
 }
+
+func TestCompatSystemOneProvidersRoutingAndNormalization(t *testing.T) {
+	if got := systemOneUpstreamURL("https://api.liquid.ai/openai/v1", "d1.2-ultra", systemOneEndpoint); got != "https://api.liquid.ai/decisions/v1/systemone" {
+		t.Fatalf("liquid URL = %q, want https://api.liquid.ai/decisions/v1/systemone", got)
+	}
+	if got := systemOneUpstreamURL("https://inference.baseten.co/v1", "decision-models/baseten-bison-latest", systemOneEndpoint); got != "https://inference.baseten.co/v1/systemone" {
+		t.Fatalf("baseten URL = %q, want https://inference.baseten.co/v1/systemone", got)
+	}
+	if got := systemOneUpstreamURL("https://api.cloudflare.com/client/v4/accounts/abc/ai/v1", "@cf/cloudflare/clef-omni", systemOneEndpoint); got != "https://api.cloudflare.com/client/v4/accounts/abc/ai/run/@cf/cloudflare/clef-omni" {
+		t.Fatalf("cloudflare URL = %q", got)
+	}
+
+	// Liquid AI extracts image/audio blocks into top-level images/audio and preserves choice/noul
+	liqReq := buildCompatSystemOneRequest("https://api.liquid.ai/openai/v1", "d1.2", []byte(`{
+		"model": "d1.2",
+		"state": [{"type":"text","text":"hi"},{"type":"image_url","image_url":{"url":"data:image/png;base64,AAAA"}},{"type":"audio","data":"BBBB","mime_type":"audio/wav"}],
+		"questions": {
+			"q1": {"type": "choice", "prompt": "Pick one", "options": ["A", "B"]},
+			"q2": {"type": "boolean", "prompt": "Ok?"}
+		}
+	}`))
+	if gjson.GetBytes(liqReq, "questions.q1.type").String() != "choice" {
+		t.Fatalf("liquid q1 type should stay choice: %s", liqReq)
+	}
+	if gjson.GetBytes(liqReq, "questions.q1.criteria.A").String() != "A" {
+		t.Fatalf("liquid q1 options should normalize to criteria: %s", liqReq)
+	}
+	if gjson.GetBytes(liqReq, "questions.q2.type").String() != "noul" {
+		t.Fatalf("liquid q2 boolean should normalize to noul: %s", liqReq)
+	}
+	if gjson.GetBytes(liqReq, "state").String() != "hi" {
+		t.Fatalf("liquid text state = %q, want hi", gjson.GetBytes(liqReq, "state").String())
+	}
+	if gjson.GetBytes(liqReq, "images.0").String() != "data:image/png;base64,AAAA" {
+		t.Fatalf("liquid images.0 missing: %s", liqReq)
+	}
+	if gjson.GetBytes(liqReq, "audio.0").String() != "data:audio/wav;base64,BBBB" {
+		t.Fatalf("liquid audio.0 missing: %s", liqReq)
+	}
+
+	// Baseten resolves friendly alias bison -> decision-models/baseten-bison-latest and wraps array state into state.messages
+	basReq := buildCompatSystemOneRequest("https://inference.baseten.co/v1", "bison", []byte(`{
+		"model": "bison",
+		"state": [{"type":"text","text":"hello"},{"type":"image","data":"CCCC","mime_type":"image/png"}],
+		"questions": {"q1": {"type": "noul", "instructions": "ok?"}}
+	}`))
+	if got := gjson.GetBytes(basReq, "model").String(); got != "decision-models/baseten-bison-latest" {
+		t.Fatalf("baseten model = %q, want decision-models/baseten-bison-latest", got)
+	}
+	if gjson.GetBytes(basReq, "state.messages.0.content.1.image_url.url").String() != "data:image/png;base64,CCCC" {
+		t.Fatalf("baseten state.messages image_url missing: %s", basReq)
+	}
+
+	// Cloudflare rewrites model to short name, extracts images/audio/videos, and unwraps result envelope
+	cfReq := buildCompatSystemOneRequest("https://api.cloudflare.com/client/v4/accounts/abc/ai/v1", "@cf/cloudflare/clef-omni", []byte(`{
+		"model": "@cf/cloudflare/clef-omni",
+		"state": [{"type":"text","text":"hello"},{"type":"image","data":"DDDD","mime_type":"image/png"},{"type":"audio","data":"EEEE","mime_type":"audio/wav"},{"type":"video","data":"FFFF","mime_type":"video/mp4"}],
+		"questions": {"q1": {"type": "noul", "instructions": "ok?"}}
+	}`))
+	if got := gjson.GetBytes(cfReq, "model").String(); got != "clef-omni" {
+		t.Fatalf("cloudflare model = %q, want clef-omni", got)
+	}
+	if gjson.GetBytes(cfReq, "images.0").String() != "data:image/png;base64,DDDD" ||
+		gjson.GetBytes(cfReq, "audio.0").String() != "data:audio/wav;base64,EEEE" ||
+		gjson.GetBytes(cfReq, "videos.0").String() != "data:video/mp4;base64,FFFF" {
+		t.Fatalf("cloudflare multimodal extraction failed: %s", cfReq)
+	}
+	unwrapped := unwrapCompatSystemOneResponse("https://api.cloudflare.com/client/v4/accounts/abc/ai/v1", []byte(`{"result":{"model":"clef-flash","answers":{"q1":{"type":"noul","noul":0.9}},"usage":{"input_tokens":10,"output_tokens":0}},"success":true}`))
+	if !gjson.GetBytes(unwrapped, "answers.q1.noul").Exists() {
+		t.Fatalf("cloudflare unwrap failed: %s", unwrapped)
+	}
+}
+
+func TestCompatSystemOneNativeEndpointReturnsRawAnswers(t *testing.T) {
+	var gotPath string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"result":{"model":"clef","answers":{"q1":{"type":"noul","noul":0.91}},"usage":{"input_tokens":42,"output_tokens":0}},"success":true}`))
+	}))
+	defer server.Close()
+
+	// Simulate Cloudflare URL pattern via host header/path check using systemOneUpstreamURL directly for URL,
+	// and test native /v1/systemone response passthrough via Baseten-style /v1/systemone.
+	basetenServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"model":"decision-models/baseten-bison-latest","answers":{"q1":{"type":"noul","noul":0.88}},"usage":{"input_tokens":55,"output_tokens":1}}`))
+	}))
+	defer basetenServer.Close()
+
+	// Use a URL containing baseten.co? No, httptest uses 127.0.0.1, so test OpenCode Zen /v1/systemone native passthrough!
+	executor := NewOpenAICompatExecutor("openai-compatibility", &config.Config{
+		OpenAICompatibility: []config.OpenAICompatibility{{
+			Name:    "opencode-free",
+			BaseURL: server.URL + "/zen/v1",
+		}},
+	})
+	auth := &cliproxyauth.Auth{
+		Provider: "openai-compatibility",
+		Attributes: map[string]string{
+			"base_url":     server.URL + "/zen/v1",
+			"compat_name":  "opencode-free",
+			"provider_key": "opencode-free",
+		},
+	}
+	resp, err := executor.Execute(context.Background(), auth, cliproxyexecutor.Request{
+		Model:   "jev-1.13-free",
+		Payload: []byte(`{"model":"jev-1.13-free","state":"hi","questions":{"q1":{"type":"noul","instructions":"ok?"}}}`),
+	}, cliproxyexecutor.Options{
+		SourceFormat: sdktranslator.FromString("openai"),
+		Metadata:     map[string]any{cliproxyexecutor.RequestPathMetadataKey: "/v1/systemone"},
+	})
+	if err != nil {
+		t.Fatalf("Execute failed: %v", err)
+	}
+	if gotPath != "/zen/v1/systemone" {
+		t.Fatalf("gotPath = %q, want /zen/v1/systemone", gotPath)
+	}
+	if !gjson.GetBytes(resp.Payload, "result.answers.q1.noul").Exists() {
+		t.Fatalf("expected raw SystemOne JSON on /v1/systemone, got: %s", resp.Payload)
+	}
+}

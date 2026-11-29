@@ -87,6 +87,7 @@ func (s *Server) setupRoutes() {
 		v1.POST("/embeddings", openaiHandlers.Embeddings)
 		v1.POST("/images/generations", openaiHandlers.ImagesGenerations)
 		v1.POST("/images/edits", openaiHandlers.ImagesEdits)
+		v1.POST("/videos", openaiHandlers.XAIVideosGenerations)
 		v1.POST("/videos/generations", openaiHandlers.XAIVideosGenerations)
 		v1.POST("/videos/edits", openaiHandlers.XAIVideosEdits)
 		v1.POST("/videos/extensions", openaiHandlers.XAIVideosExtensions)
@@ -99,6 +100,7 @@ func (s *Server) setupRoutes() {
 		v1.POST("/responses", s.combosChatWrapper(openaiResponsesHandlers.Responses))
 		v1.POST("/responses/compact", openaiResponsesHandlers.Compact)
 		v1.POST("/systemone", s.combosChatWrapper(openaiHandlers.SystemOne))
+		v1.POST("/decisions", s.combosChatWrapper(openaiHandlers.SystemOne))
 		v1.POST("/alpha/search", s.codexAlphaSearch)
 		v1.POST("/live", s.codexLiveHandler.Handle)
 		v1.GET("/live/:call_id", s.codexLiveHandler.HandleSideband)
@@ -160,6 +162,7 @@ func (s *Server) setupRoutes() {
 	{
 		v1beta.GET("/models", s.geminiModelsHandler(geminiHandlers))
 		v1beta.POST("/interactions", geminiHandlers.Interactions)
+		v1beta.POST("/decisions", geminiHandlers.Decisions)
 		v1beta.POST("/models/*action", geminiHandlers.GeminiHandler)
 		v1beta.GET("/models/*action", s.geminiGetHandler(geminiHandlers))
 	}

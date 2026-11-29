@@ -250,8 +250,8 @@ func TestHandlerModelRouterDirectExecutorRunsAfterAuthInterceptor(t *testing.T) 
 	if host.lastOptions.Headers.Get("X-After-Auth") != "yes" {
 		t.Fatalf("executor headers = %#v, want after-auth header", host.lastOptions.Headers)
 	}
-	if string(host.lastOptions.OriginalRequest) != fmt.Sprintf(`{"model":%q}`, originalModel) {
-		t.Fatalf("original request = %q, want raw client body", host.lastOptions.OriginalRequest)
+	if string(host.lastOptions.OriginalRequest) != `{"after":true}` {
+		t.Fatalf("original request = %q, want after-auth body", host.lastOptions.OriginalRequest)
 	}
 }
 

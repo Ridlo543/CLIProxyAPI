@@ -129,7 +129,15 @@ func HasVisionCapability(model string) bool {
 		strings.Contains(m, "mimo") ||
 		strings.Contains(m, "llama") ||
 		strings.Contains(m, "mistral") ||
-		strings.Contains(m, "fable") {
+		strings.Contains(m, "fable") ||
+		strings.Contains(m, "bison") ||
+		strings.Contains(m, "groundhog") ||
+		strings.Contains(m, "elephant") ||
+		strings.Contains(m, "mammoth") ||
+		strings.Contains(m, "joey") ||
+		strings.Contains(m, "clef") ||
+		strings.Contains(m, "decision-models/") ||
+		m == "d1" || strings.HasPrefix(m, "d1.") || strings.HasPrefix(m, "d1-") || strings.HasPrefix(m, "d1:") {
 		return true
 	}
 	return false

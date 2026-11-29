@@ -143,7 +143,7 @@ func prepareConfigBytes(data []byte) ([]byte, error) {
 		data, commented = normalized, sections
 	}
 	_ = commented
-	return config.NormalizeCommentIndentation(data), nil
+	return data, nil
 }
 
 func writeConfigBytes(path string, data []byte) error {

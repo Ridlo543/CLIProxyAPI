@@ -680,6 +680,9 @@ func (s *Service) fetchAntigravityModelCapabilityHints(ctx context.Context, auth
 }
 
 func (s *Service) probeAntigravityModelCapabilityHints(ctx context.Context, auth *coreauth.Auth, baseURLs []string, proxyURL, accessToken, userAgent string) (antigravityModelCapabilityHints, antigravityProbeStatus) {
+	if s != nil && s.coreManager != nil && auth != nil {
+		ctx = s.coreManager.WithAuthTransport(ctx, auth)
+	}
 	project := ""
 	if auth != nil && auth.Metadata != nil {
 		project, _ = auth.Metadata["project_id"].(string)
