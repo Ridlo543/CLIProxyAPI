@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"math/big"
@@ -36,7 +37,13 @@ func configETag(data []byte) string {
 }
 
 func (h *Handler) GetConfig(c *gin.Context) {
-	if h == nil || h.cfg == nil {
+	if h == nil {
+		c.JSON(200, gin.H{})
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.cfg == nil {
 		c.JSON(200, gin.H{})
 		return
 	}
@@ -120,39 +127,34 @@ func WriteConfig(path string, data []byte) error {
 
 // prepareConfigBytes returns the exact bytes WriteConfig stores for data.
 func prepareConfigBytes(data []byte) ([]byte, error) {
-	var doc yaml.Node
-	if err := yaml.Unmarshal(data, &doc); err != nil {
+	doc, err := config.DecodeFirstConfigDocument(data)
+	if err != nil {
 		return nil, err
 	}
 	var commented []config.ArchivedV8Section
-	if len(doc.Content) > 0 && config.IsV8ConfigLayout(doc.Content[0]) {
-		var errNorm error
-		data, _, commented, errNorm = config.NormalizeConfigLayoutSilent(data, true)
+	if config.IsV8ConfigLayout(doc.Content[0]) {
+		normalized, _, sections, errNorm := config.NormalizeConfigLayoutSilent(data, true)
 		if errNorm != nil {
 			return nil, errNorm
 		}
-		_ = commented
+		if errValidate := config.ValidateConfigSave(data, normalized); errValidate != nil {
+			return nil, errValidate
+		}
+		data, commented = normalized, sections
 	}
+	_ = commented
 	return config.NormalizeCommentIndentation(data), nil
 }
 
 func writeConfigBytes(path string, data []byte) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0644)
-	if err != nil {
-		return err
+	onDisk, err := config.ReadConfigFileSnapshot(path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		err = config.CreateConfigFile(path, data)
+	case err == nil:
+		_, err = config.WriteConfigFileCAS(path, onDisk, data)
 	}
-	if _, errWrite := f.Write(data); errWrite != nil {
-		_ = f.Close()
-		return errWrite
-	}
-	if errSync := f.Sync(); errSync != nil {
-		_ = f.Close()
-		return errSync
-	}
-	if errClose := f.Close(); errClose != nil {
-		return errClose
-	}
-	return nil
+	return err
 }
 
 func (h *Handler) PutConfigYAML(c *gin.Context) {
@@ -701,7 +703,7 @@ func mergeConfigYAMLMapping(destination, patch *yaml.Node) {
 // GetConfigYAML returns the raw config.yaml file bytes without re-encoding.
 // It preserves comments and original formatting/styles.
 func (h *Handler) GetConfigYAML(c *gin.Context) {
-	data, err := os.ReadFile(h.configFilePath)
+	data, err := config.ReadConfigFile(h.configFilePath)
 	if err != nil {
 		if os.IsNotExist(err) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "not_found", "message": "config file not found"})

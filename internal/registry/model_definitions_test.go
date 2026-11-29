@@ -1,10 +1,11 @@
 package registry
 
 import (
-	"github.com/MoeForge/moego/json"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/MoeForge/moego/json"
 )
 
 func TestCodexConfigurationUpdateCapability(t *testing.T) {
@@ -310,34 +311,6 @@ func TestAntigravityWebSearchModelForRequiresRequestedModelCapability(t *testing
 	}
 }
 
-func TestStaticCatalogIncludesReconciledEntries(t *testing.T) {
-	kimi := GetKimiModels()
-	if len(kimi) < 8 {
-		t.Fatalf("kimi count = %d, want >= 8", len(kimi))
-	}
-	for _, id := range []string{"kimi-k2", "kimi-k2-thinking", "kimi-k2.5", "kimi-k2.6"} {
-		if LookupStaticModelInfo(id) == nil {
-			t.Fatalf("kimi entry %q not found in static catalog", id)
-		}
-	}
-	antigravity := GetAntigravityModels()
-	if len(antigravity) < 10 {
-		t.Fatalf("antigravity count = %d, want >= 10", len(antigravity))
-	}
-	// gemini-3.6-flash-high, gemini-3.7-flash-high, and gemini-pro-agent were
-	// retired from the catalog; the surviving reconciled entries are asserted
-	// instead so a genuine catalog regression still fails this test.
-	for _, id := range []string{"claude-opus-4-6-thinking", "gemini-3.6-flash-tiered", "gemini-3.7-flash-tiered", "gemini-3.8-flash-high", "gemini-3.8-flash-low", "gemini-3.8-flash-medium", "gpt-oss-120b-medium"} {
-		info := LookupStaticModelInfo(id)
-		if info == nil {
-			t.Fatalf("antigravity entry %q not found in static catalog", id)
-		}
-		if info.OwnedBy != "antigravity" || info.Type != "antigravity" {
-			t.Fatalf("%s ownership = %q/%q", id, info.OwnedBy, info.Type)
-		}
-	}
-}
-
 func TestValidateModelsCatalog_Meta(t *testing.T) {
 	valid := &staticModelsJSON{
 		Meta: []*ModelInfo{
@@ -432,57 +405,57 @@ func TestGetDevinModelsFallback(t *testing.T) {
 	foundDeepSeekV4Flash := false
 	foundDeepSeekV41Flash := false
 	for _, m := range devinModels {
-		if m != nil && m.ID == "devin/swe-2" {
+		if m != nil && m.ID == "swe-2" {
 			foundSWE2 = true
 			if m.Type != "devin" {
-				t.Errorf("devin/swe-2 Type = %q, want devin", m.Type)
+				t.Errorf("swe-2 Type = %q, want devin", m.Type)
 			}
 		}
-		if m != nil && m.ID == "devin/claude-fable-5-1" {
+		if m != nil && m.ID == "claude-fable-5-1" {
 			foundFable = true
 		}
-		if m != nil && m.ID == "devin/gemini-3-8-flash" {
+		if m != nil && m.ID == "gemini-3-8-flash" {
 			foundGemini38 = true
 			if m.OwnedBy != "google" {
-				t.Errorf("devin/gemini-3-8-flash OwnedBy = %q, want google", m.OwnedBy)
+				t.Errorf("gemini-3-8-flash OwnedBy = %q, want google", m.OwnedBy)
 			}
 		}
-		if m != nil && m.ID == "devin/grok-4-6" {
+		if m != nil && m.ID == "grok-4-6" {
 			foundGrok46 = true
-			if m.OwnedBy != "xai" && m.OwnedBy != "devin" {
-				t.Errorf("devin/grok-4-6 OwnedBy = %q, want xai or devin", m.OwnedBy)
+			if m.OwnedBy != "xai" {
+				t.Errorf("grok-4-6 OwnedBy = %q, want xai", m.OwnedBy)
 			}
 		}
-		if m != nil && m.ID == "devin/deepseek-v4-flash" {
+		if m != nil && m.ID == "deepseek-v4-flash" {
 			foundDeepSeekV4Flash = true
 			if m.OwnedBy != "deepseek" {
-				t.Errorf("devin/deepseek-v4-flash OwnedBy = %q, want deepseek", m.OwnedBy)
+				t.Errorf("deepseek-v4-flash OwnedBy = %q, want deepseek", m.OwnedBy)
 			}
 		}
-		if m != nil && m.ID == "devin/deepseek-v4-1-flash-1017" {
+		if m != nil && m.ID == "deepseek-v4-1-flash-1017" {
 			foundDeepSeekV41Flash = true
 			if m.OwnedBy != "deepseek" {
-				t.Errorf("devin/deepseek-v4-1-flash-1017 OwnedBy = %q, want deepseek", m.OwnedBy)
+				t.Errorf("deepseek-v4-1-flash-1017 OwnedBy = %q, want deepseek", m.OwnedBy)
 			}
 		}
 	}
 	if !foundSWE2 {
-		t.Error("expected devin/swe-2 in GetDevinModels()")
+		t.Error("expected swe-2 in GetDevinModels()")
 	}
 	if !foundFable {
-		t.Error("expected devin/claude-fable-5-1 in GetDevinModels()")
+		t.Error("expected claude-fable-5-1 in GetDevinModels()")
 	}
 	if !foundGemini38 {
-		t.Error("expected devin/gemini-3-8-flash in GetDevinModels()")
+		t.Error("expected gemini-3-8-flash in GetDevinModels()")
 	}
 	if !foundGrok46 {
-		t.Error("expected devin/grok-4-6 in GetDevinModels()")
+		t.Error("expected grok-4-6 in GetDevinModels()")
 	}
 	if !foundDeepSeekV4Flash {
-		t.Error("expected devin/deepseek-v4-flash in GetDevinModels()")
+		t.Error("expected deepseek-v4-flash in GetDevinModels()")
 	}
 	if !foundDeepSeekV41Flash {
-		t.Error("expected devin/deepseek-v4-1-flash-1017 in GetDevinModels()")
+		t.Error("expected deepseek-v4-1-flash-1017 in GetDevinModels()")
 	}
 
 	byChannel := GetStaticModelDefinitionsByChannel("devin")

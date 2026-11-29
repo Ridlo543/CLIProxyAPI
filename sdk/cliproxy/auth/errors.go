@@ -73,6 +73,14 @@ const ErrorCodeCredentialQuota = "credential_quota"
 
 const credentialQuotaErrorCode = ErrorCodeCredentialQuota
 
+// ErrorCodeHomeExecutorPluginUnavailable identifies a local Home executor selection failure.
+const ErrorCodeHomeExecutorPluginUnavailable = "home_executor_plugin_unavailable"
+
+func isHomeExecutorPluginUnavailableError(err error) bool {
+	authErr, ok := errors.AsType[*Error](err)
+	return ok && authErr != nil && authErr.Code == ErrorCodeHomeExecutorPluginUnavailable
+}
+
 // Error describes an authentication related failure in a provider agnostic format.
 type Error struct {
 	// Code is a short machine readable identifier.
@@ -515,8 +523,8 @@ func withTrustedRetryAfter(err error, retryAfter *time.Duration) error {
 	if err == nil || retryAfter == nil || *retryAfter <= 0 {
 		return err
 	}
-	if _, ok := err.(*upstreamExecutionAttemptError); ok {
-		return markUpstreamExecutionAttemptWithProvider(withTrustedRetryAfter(unwrapUpstreamExecutionAttempt(err), retryAfter), upstreamAttemptProviderFromError(err))
+	if marked, ok := err.(*upstreamExecutionAttemptError); ok && marked != nil {
+		return markUpstreamExecutionAttemptWithProviderAndID(withTrustedRetryAfter(unwrapUpstreamExecutionAttempt(err), retryAfter), upstreamAttemptProviderFromError(err), marked.attemptID)
 	}
 	if bootstrap, ok := err.(*streamBootstrapError); ok && bootstrap != nil {
 		wrapped := withTrustedRetryAfter(bootstrap.cause, retryAfter)
@@ -692,21 +700,4 @@ func WithCause(err *Error, cause error) error {
 		base:  err,
 		cause: cause,
 	}
-}
-func errorCodeFromError(err error) string {
-	if err == nil {
-		return ""
-	}
-	var authErr *Error
-	if errors.As(err, &authErr) && authErr != nil && strings.TrimSpace(authErr.Code) != "" {
-		return strings.TrimSpace(authErr.Code)
-	}
-	type errorCoder interface {
-		ErrorCode() string
-	}
-	var ec errorCoder
-	if errors.As(err, &ec) && ec != nil {
-		return strings.TrimSpace(ec.ErrorCode())
-	}
-	return ""
 }

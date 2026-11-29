@@ -168,12 +168,15 @@ func newAuthScheduler(selector Selector) *authScheduler {
 	sticky := 1
 	if rr, ok := selector.(*RoundRobinSelector); ok && rr.StickyRequests > 0 {
 		sticky = rr.StickyRequests
+	} else if sa, ok := selector.(*SessionAffinitySelector); ok && sa != nil && sa.fallback != nil {
+		if rrFallback, okFallback := sa.fallback.(*RoundRobinSelector); okFallback && rrFallback.StickyRequests > 0 {
+			sticky = rrFallback.StickyRequests
+		}
 	}
 	return &authScheduler{
 		strategy:            strat,
 		weightedSelector:    weighted,
 		stickyRequests:      sticky,
-		providers:           make(map[string]*providerScheduler),
 		authProviders:       make(map[string]string),
 		authGenerations:     make(map[string]scheduledGenerationMeta),
 		mixedCursors:        make(map[string]int),
@@ -495,7 +498,7 @@ func (s *authScheduler) pickSingleWithStrategy(ctx context.Context, provider, mo
 		return nil, &Error{Code: "auth_not_found", Message: "no auth available"}
 	}
 	providerKey := canonicalSchedulingProvider(provider)
-	modelKey := canonicalModelKey(model)
+	modelKey := canonicalModelLookupKey(model)
 	pinnedAuthID := pinnedAuthIDFromMetadata(opts.Metadata)
 	eligibility := authSelectionEligibilityForRequest(ctx, opts)
 	preferWebsocket := cliproxyexecutor.DownstreamWebsocket(ctx) && providerPrefersWebsocketTransport(providerKey) && pinnedAuthID == ""
@@ -592,14 +595,14 @@ func (s *authScheduler) pickMixedWithStrategy(ctx context.Context, providers []s
 	}
 	pinnedAuthID := pinnedAuthIDFromMetadata(opts.Metadata)
 	eligibility := authSelectionEligibilityForRequest(ctx, opts)
-	modelKey := canonicalModelKey(model)
+	modelKey := canonicalModelLookupKey(model)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if strategy == schedulerStrategyCurrent {
 		strategy = s.strategy
 	}
-	if pinnedAuthID != "" {
+	if pinnedAuthID != "" && strategy != schedulerStrategyWeightedRoundRobin {
 		providerKey := s.authProviders[pinnedAuthID]
 		if providerKey == "" || !containsProvider(normalized, providerKey) {
 			return nil, "", &Error{Code: "auth_not_found", Message: "no auth available"}
@@ -640,6 +643,22 @@ func (s *authScheduler) pickMixedWithStrategy(ctx context.Context, providers []s
 			hasCandidate = true
 		}
 	}
+	if pinnedAuthID != "" {
+		providerKey := s.authProviders[pinnedAuthID]
+		if providerKey == "" || !containsProvider(normalized, providerKey) {
+			return nil, "", &Error{Code: "auth_not_found", Message: "no auth available"}
+		}
+		shard := s.providers[providerKey].ensureModelLocked(modelKey, now)
+		if shard == nil {
+			return nil, "", &Error{Code: "auth_not_found", Message: "no auth available"}
+		}
+		pinned := shard.entries[pinnedAuthID]
+		if pinned == nil || pinned.state != scheduledStateReady || !predicate(pinned) {
+			pinnedPredicate := scheduledAuthPredicate(eligibility, tried, pinnedAuthID, true)
+			return nil, "", shard.unavailableErrorLocked("mixed", model, pinnedPredicate)
+		}
+		bestPriority, hasCandidate = pinned.meta.priority, true
+	}
 	if !hasCandidate {
 		return nil, "", s.mixedUnavailableErrorLocked(normalized, model, predicate)
 	}
@@ -679,8 +698,8 @@ func (s *authScheduler) pickMixedWithStrategy(ctx context.Context, providers []s
 			}
 			return entries[i].auth.ID < entries[j].auth.ID
 		})
-		if s.mixedWeightedStates == nil {
-			s.mixedWeightedStates = make(map[string]*smoothWeightedState)
+		if ctx != nil && ctx.Err() != nil {
+			return nil, "", ctx.Err()
 		}
 		route := "mixed:" + canonicalModelLookupKey(weightedSelectorStateModel(ctx, model))
 		picked, errPick := s.pickWeightedPoolLocked(route, bestPriority, "", entries, predicate, pinnedAuthID, false)
@@ -771,7 +790,7 @@ func (s *authScheduler) mixedUnavailableErrorLocked(providers []string, model st
 		if providerState == nil {
 			continue
 		}
-		shard := providerState.ensureModelLocked(canonicalModelKey(model), now)
+		shard := providerState.ensureModelLocked(canonicalModelLookupKey(model), now)
 		if shard == nil {
 			continue
 		}
@@ -1049,13 +1068,14 @@ func isCredentialBlocked(auth *Auth, supportedModelCount int, now time.Time) boo
 	if !auth.credentialRetryAfter.IsZero() && auth.credentialRetryAfter.After(now) {
 		return true
 	}
+	effectiveUnavailable := auth.Unavailable && !isOrphanedAuthUnavailable(auth, now)
 	if len(auth.ModelStates) == 0 {
-		return auth.Unavailable || auth.Quota.Exceeded || (!auth.NextRetryAfter.IsZero() && auth.NextRetryAfter.After(now))
+		return effectiveUnavailable || auth.Quota.Exceeded || (!auth.NextRetryAfter.IsZero() && auth.NextRetryAfter.After(now))
 	}
 	if supportedModelCount > 0 && len(auth.ModelStates) < supportedModelCount {
 		return false
 	}
-	return auth.Unavailable
+	return effectiveUnavailable
 }
 
 // upsertAuthResultLocked updates one auth in-place after a request execution result,
@@ -1226,7 +1246,7 @@ func supportedModelSetForAuth(authID string) map[string]struct{} {
 		if model == nil {
 			continue
 		}
-		modelKey := canonicalModelKey(model.ID)
+		modelKey := canonicalModelLookupKey(model.ID)
 		if modelKey == "" {
 			continue
 		}
@@ -1279,7 +1299,7 @@ func (p *providerScheduler) updateTargetShardsLocked(meta *scheduledAuthMeta, ta
 
 	seen := make(map[string]struct{}, len(targetModels))
 	for _, m := range targetModels {
-		modelKey := canonicalModelKey(m)
+		modelKey := canonicalModelLookupKey(m)
 		if _, ok := seen[modelKey]; ok {
 			continue
 		}
@@ -1315,7 +1335,7 @@ func (p *providerScheduler) ensureModelLocked(modelKey string, now time.Time) *m
 	if p == nil {
 		return nil
 	}
-	modelKey = canonicalModelKey(modelKey)
+	modelKey = canonicalModelLookupKey(modelKey)
 	if shard, ok := p.modelShards[modelKey]; ok && shard != nil {
 		shard.promoteExpiredLocked(now)
 		return shard
@@ -1337,7 +1357,7 @@ func (p *providerScheduler) ensureModelLocked(modelKey string, now time.Time) *m
 
 // supportsModel reports whether the auth metadata currently supports modelKey.
 func (m *scheduledAuthMeta) supportsModel(modelKey string) bool {
-	modelKey = canonicalModelKey(modelKey)
+	modelKey = canonicalModelLookupKey(modelKey)
 	if modelKey == "" {
 		return true
 	}
@@ -1611,7 +1631,6 @@ func (m *modelScheduler) candidateErrorsLocked(model string, predicate func(*sch
 	if m == nil {
 		return nil, time.Time{}, "", nil, time.Time{}, ""
 	}
-	modelKey := canonicalModelKey(model)
 	for _, entry := range m.entries {
 		if predicate != nil && !predicate(entry) {
 			continue
@@ -1623,15 +1642,7 @@ func (m *modelScheduler) candidateErrorsLocked(model string, predicate func(*sch
 		var curModelErr error
 		var curModelTime time.Time
 		if len(auth.ModelStates) > 0 {
-			if state, ok := auth.ModelStates[model]; ok && state != nil {
-				if state.LastError != nil {
-					curModelErr = state.LastError
-					curModelTime = state.UpdatedAt
-				} else if strings.TrimSpace(state.StatusMessage) != "" {
-					curModelErr = errors.New(state.StatusMessage)
-					curModelTime = state.UpdatedAt
-				}
-			} else if state, ok := auth.ModelStates[modelKey]; ok && state != nil {
+			if state := existingModelState(auth, model); state != nil {
 				if state.LastError != nil {
 					curModelErr = state.LastError
 					curModelTime = state.UpdatedAt
@@ -1863,8 +1874,6 @@ func (v *readyView) pickRoundRobinSticky(stickyRequests int, predicate func(*sch
 	if stickyRequests <= 0 {
 		stickyRequests = 1
 	}
-
-	// If sticky count is active and lastPicked still matches and satisfies predicate
 	if stickyRequests > 1 && v.lastPicked != "" && v.pickCount < stickyRequests {
 		for _, entry := range v.flat {
 			if entry != nil && entry.auth != nil && entry.auth.ID == v.lastPicked {
@@ -1876,7 +1885,6 @@ func (v *readyView) pickRoundRobinSticky(stickyRequests int, predicate func(*sch
 			}
 		}
 	}
-
 	start := scheduledSuccessorIndex(v.flat, v.lastPicked)
 	for offset := 0; offset < len(v.flat); offset++ {
 		index := (start + offset) % len(v.flat)

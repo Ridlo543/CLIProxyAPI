@@ -28,6 +28,7 @@ const (
 
 // staticModelsJSON mirrors the top-level structure of models.json.
 type staticModelsJSON struct {
+	Copilot     []*ModelInfo `json:"copilot"`
 	Claude      []*ModelInfo `json:"claude"`
 	Gemini      []*ModelInfo `json:"gemini"`
 	Vertex      []*ModelInfo `json:"vertex"`
@@ -46,6 +47,11 @@ type staticModelsJSON struct {
 // GetClaudeModels returns the standard Claude model definitions.
 func GetClaudeModels() []*ModelInfo {
 	return cloneModelInfos(getModels().Claude)
+}
+
+// GetCopilotModels returns the Copilot presets from the active model catalog.
+func GetCopilotModels() []*ModelInfo {
+	return cloneModelInfos(getModels().Copilot)
 }
 
 // GetGeminiModels returns the standard Gemini model definitions.
@@ -90,7 +96,7 @@ func GetKimiModels() []*ModelInfo {
 
 // GetAntigravityModels returns the standard Antigravity model definitions.
 func GetAntigravityModels() []*ModelInfo {
-	return WithAntigravityBuiltins(cloneModelInfos(getModels().Antigravity))
+	return cloneModelInfos(getModels().Antigravity)
 }
 
 var staticDeepSeekWebModels = []*ModelInfo{
@@ -240,131 +246,6 @@ func GetDeepSeekWebModels() []*ModelInfo {
 	return cloneModelInfos(staticDeepSeekWebModels)
 }
 
-var staticDevinModels = []*ModelInfo{
-	devinBuiltinSWE16SlowModelInfo(),
-	{
-		ID:                  "devin/swe-2",
-		Type:                "devin",
-		OwnedBy:             "cognition",
-		DisplayName:         "SWE-2",
-		ContextLength:       262000,
-		MaxCompletionTokens: 128000,
-		Thinking: &ThinkingSupport{
-			Levels: []string{"medium", "high", "max"},
-		},
-	},
-	{
-		ID:                  "devin/claude-fable-5-1",
-		Type:                "devin",
-		OwnedBy:             "anthropic",
-		DisplayName:         "Claude Fable 5.1",
-		ContextLength:       1000000,
-		MaxCompletionTokens: 64000,
-		Thinking: &ThinkingSupport{
-			Levels: []string{"low", "medium", "high", "xhigh", "max"},
-		},
-	},
-	{
-		ID:                  "devin/gpt-6-astra",
-		Type:                "devin",
-		OwnedBy:             "openai",
-		DisplayName:         "GPT-6 Astra",
-		ContextLength:       1000000,
-		MaxCompletionTokens: 64000,
-		Thinking: &ThinkingSupport{
-			Levels: []string{"low", "medium", "high", "xhigh", "max"},
-		},
-	},
-	{
-		ID:                  "devin/glm-5-2",
-		Type:                "devin",
-		OwnedBy:             "zhipu",
-		DisplayName:         "GLM-5.2",
-		ContextLength:       200000,
-		MaxCompletionTokens: 64000,
-		Thinking: &ThinkingSupport{
-			Levels: []string{"none", "high"},
-		},
-	},
-	{
-		ID:                  "devin/glm-5-3",
-		Type:                "devin",
-		OwnedBy:             "zhipu",
-		DisplayName:         "GLM-5.3",
-		ContextLength:       1048576,
-		MaxCompletionTokens: 128000,
-		Thinking: &ThinkingSupport{
-			Levels: []string{"low", "high", "max"},
-		},
-	},
-	{
-		ID:                  "devin/glm-5-3-flash",
-		Type:                "devin",
-		OwnedBy:             "zhipu",
-		DisplayName:         "GLM-5.3 Flash",
-		ContextLength:       1000000,
-		MaxCompletionTokens: 128000,
-		Thinking: &ThinkingSupport{
-			Levels: []string{"low", "high", "max"},
-		},
-	},
-	{
-		ID:                  "devin/gpt-5-6-sol",
-		Type:                "devin",
-		OwnedBy:             "openai",
-		DisplayName:         "GPT-5.6 Sol",
-		ContextLength:       1000000,
-		MaxCompletionTokens: 128000,
-		Thinking: &ThinkingSupport{
-			Levels: []string{"none", "low", "medium", "high", "xhigh", "max"},
-		},
-	},
-	{
-		ID:                  "devin/gemini-3-8-flash",
-		Type:                "devin",
-		OwnedBy:             "google",
-		DisplayName:         "Gemini 3.8 Flash",
-		ContextLength:       1048576,
-		MaxCompletionTokens: 65536,
-		Thinking: &ThinkingSupport{
-			Levels: []string{"low", "medium", "high"},
-		},
-	},
-	{
-		ID:                  "devin/grok-4-6",
-		Type:                "devin",
-		OwnedBy:             "xai",
-		DisplayName:         "Grok 4.6",
-		ContextLength:       500000,
-		MaxCompletionTokens: 131072,
-		Thinking: &ThinkingSupport{
-			Levels: []string{"low", "medium", "high", "xhigh"},
-		},
-	},
-	{
-		ID:                  "devin/deepseek-v4-flash",
-		Type:                "devin",
-		OwnedBy:             "deepseek",
-		DisplayName:         "DeepSeek V4 Flash",
-		ContextLength:       1048576,
-		MaxCompletionTokens: 64000,
-		Thinking: &ThinkingSupport{
-			Levels: []string{"high", "max"},
-		},
-	},
-	{
-		ID:                  "devin/deepseek-v4-1-flash",
-		Type:                "devin",
-		OwnedBy:             "deepseek",
-		DisplayName:         "DeepSeek V4.1 Flash",
-		ContextLength:       1048576,
-		MaxCompletionTokens: 64000,
-		Thinking: &ThinkingSupport{
-			Levels: []string{"high", "max"},
-		},
-	},
-}
-
 // AntigravityWebSearchModelFor returns the Antigravity model that should run a
 // native web search request for modelID.
 func AntigravityWebSearchModelFor(modelID string) string {
@@ -415,365 +296,6 @@ func WithCodexBuiltins(models []*ModelInfo) []*ModelInfo {
 // that should not depend on remote models.json updates.
 func WithXAIBuiltins(models []*ModelInfo) []*ModelInfo {
 	return upsertModelInfos(models, xaiBuiltinImageModelInfo(), xaiBuiltinImageQualityModelInfo(), xaiBuiltinImage20ModelInfo(), xaiBuiltinVideoModelInfo(), xaiBuiltinVideo15ModelInfo(), xaiBuiltinVideo15PreviewModelInfo(), xaiBuiltinVideo15LiteModelInfo(), xaiBuiltinSpeechModelInfo(), xaiBuiltinSpeechVoiceModelInfo())
-}
-
-// WithAntigravityBuiltins injects hard-coded Antigravity model definitions (such as
-// gemini-3.8-flash-low and gemini-3.8-flash-medium) that should not depend on remote
-// models.json updates.
-func WithAntigravityBuiltins(models []*ModelInfo) []*ModelInfo {
-	return upsertModelInfos(models,
-		antigravityBuiltinGemini38FlashLowModelInfo(),
-		antigravityBuiltinGemini38FlashMediumModelInfo(),
-		antigravityBuiltinGemini4HydrogenHighModelInfo(),
-		antigravityBuiltinGemini4HydrogenXhighModelInfo(),
-		antigravityBuiltinGemini4HydrogenMediumModelInfo(),
-		antigravityBuiltinGemini4HydrogenLowModelInfo(),
-		antigravityBuiltinGemini4ArgonHighModelInfo(),
-		antigravityBuiltinGemini4ArgonMediumModelInfo(),
-		antigravityBuiltinGemini4ArgonLowModelInfo(),
-		antigravityBuiltinGemini4NeonHighModelInfo(),
-		antigravityBuiltinGemini4NeonXhighModelInfo(),
-		antigravityBuiltinGemini4NeonMediumModelInfo(),
-		antigravityBuiltinGemini4NeonLowModelInfo(),
-	)
-}
-
-func antigravityBuiltinGemini38FlashLowModelInfo() *ModelInfo {
-	return &ModelInfo{
-		ID:                    "gemini-3.8-flash-low",
-		Object:                "model",
-		OwnedBy:               "antigravity",
-		Type:                  "antigravity",
-		DisplayName:           "Gemini 3.8 Flash (Low)",
-		Name:                  "gemini-3.8-flash-low",
-		Description:           "Gemini 3.8 Flash (Low)",
-		ContextLength:         1048576,
-		MaxCompletionTokens:   65536,
-		SupportsWebSearch:     true,
-		Thinking: &ThinkingSupport{
-			Min:            1,
-			Max:            65535,
-			DynamicAllowed: true,
-			Levels:         []string{"low", "medium", "high"},
-		},
-		SupportedInputModalities:  []string{"text", "image", "audio", "video"},
-		SupportedOutputModalities: []string{"text"},
-		NativeCapabilities: &NativeCapabilities{
-			WebSearch: boolPointer(true),
-		},
-	}
-}
-
-func antigravityBuiltinGemini38FlashMediumModelInfo() *ModelInfo {
-	return &ModelInfo{
-		ID:                    "gemini-3.8-flash-medium",
-		Object:                "model",
-		OwnedBy:               "antigravity",
-		Type:                  "antigravity",
-		DisplayName:           "Gemini 3.8 Flash (Medium)",
-		Name:                  "gemini-3.8-flash-medium",
-		Description:           "Gemini 3.8 Flash (Medium)",
-		ContextLength:         1048576,
-		MaxCompletionTokens:   65536,
-		SupportsWebSearch:     true,
-		Thinking: &ThinkingSupport{
-			Min:            1,
-			Max:            65535,
-			DynamicAllowed: true,
-			Levels:         []string{"low", "medium", "high"},
-		},
-		SupportedInputModalities:  []string{"text", "image", "audio", "video"},
-		SupportedOutputModalities: []string{"text"},
-		NativeCapabilities: &NativeCapabilities{
-			WebSearch: boolPointer(true),
-		},
-	}
-}
-
-func antigravityBuiltinGemini4HydrogenHighModelInfo() *ModelInfo {
-	return &ModelInfo{
-		ID:                  "gemini-4-hydrogen-high",
-		Object:              "model",
-		OwnedBy:             "antigravity",
-		Type:                "antigravity",
-		DisplayName:         "Gemini 4 Hydrogen (High)",
-		Name:                "gemini-4-hydrogen-high",
-		Description:         "Gemini 4 Hydrogen (High)",
-		ContextLength:       1048576,
-		MaxCompletionTokens: 262144,
-		SupportsWebSearch:   true,
-		Thinking: &ThinkingSupport{
-			Min:            1,
-			Max:            65535,
-			DynamicAllowed: true,
-			Levels:         []string{"low", "medium", "high", "xhigh"},
-		},
-		SupportedInputModalities:  []string{"text", "image", "audio", "video"},
-		SupportedOutputModalities: []string{"text"},
-		NativeCapabilities: &NativeCapabilities{
-			WebSearch: boolPointer(true),
-		},
-	}
-}
-
-func antigravityBuiltinGemini4HydrogenXhighModelInfo() *ModelInfo {
-	return &ModelInfo{
-		ID:                  "gemini-4-hydrogen-xhigh",
-		Object:              "model",
-		OwnedBy:             "antigravity",
-		Type:                "antigravity",
-		DisplayName:         "Gemini 4 Hydrogen (Extra High)",
-		Name:                "gemini-4-hydrogen-xhigh",
-		Description:         "Gemini 4 Hydrogen (Extra High)",
-		ContextLength:       1048576,
-		MaxCompletionTokens: 262144,
-		SupportsWebSearch:   true,
-		Thinking: &ThinkingSupport{
-			Min:            1,
-			Max:            65535,
-			DynamicAllowed: true,
-			Levels:         []string{"low", "medium", "high", "xhigh"},
-		},
-		SupportedInputModalities:  []string{"text", "image", "audio", "video"},
-		SupportedOutputModalities: []string{"text"},
-		NativeCapabilities: &NativeCapabilities{
-			WebSearch: boolPointer(true),
-		},
-	}
-}
-
-func antigravityBuiltinGemini4HydrogenMediumModelInfo() *ModelInfo {
-	return &ModelInfo{
-		ID:                  "gemini-4-hydrogen-medium",
-		Object:              "model",
-		OwnedBy:             "antigravity",
-		Type:                "antigravity",
-		DisplayName:         "Gemini 4 Hydrogen (Medium)",
-		Name:                "gemini-4-hydrogen-medium",
-		Description:         "Gemini 4 Hydrogen (Medium)",
-		ContextLength:       1048576,
-		MaxCompletionTokens: 262144,
-		SupportsWebSearch:   true,
-		Thinking: &ThinkingSupport{
-			Min:            1,
-			Max:            65535,
-			DynamicAllowed: true,
-			Levels:         []string{"low", "medium", "high", "xhigh"},
-		},
-		SupportedInputModalities:  []string{"text", "image", "audio", "video"},
-		SupportedOutputModalities: []string{"text"},
-		NativeCapabilities: &NativeCapabilities{
-			WebSearch: boolPointer(true),
-		},
-	}
-}
-
-func antigravityBuiltinGemini4HydrogenLowModelInfo() *ModelInfo {
-	return &ModelInfo{
-		ID:                  "gemini-4-hydrogen-low",
-		Object:              "model",
-		OwnedBy:             "antigravity",
-		Type:                "antigravity",
-		DisplayName:         "Gemini 4 Hydrogen (Low)",
-		Name:                "gemini-4-hydrogen-low",
-		Description:         "Gemini 4 Hydrogen (Low)",
-		ContextLength:       1048576,
-		MaxCompletionTokens: 262144,
-		SupportsWebSearch:   true,
-		Thinking: &ThinkingSupport{
-			Min:            1,
-			Max:            65535,
-			DynamicAllowed: true,
-			Levels:         []string{"low", "medium", "high", "xhigh"},
-		},
-		SupportedInputModalities:  []string{"text", "image", "audio", "video"},
-		SupportedOutputModalities: []string{"text"},
-		NativeCapabilities: &NativeCapabilities{
-			WebSearch: boolPointer(true),
-		},
-	}
-}
-
-func antigravityBuiltinGemini4ArgonHighModelInfo() *ModelInfo {
-	return &ModelInfo{
-		ID:                  "gemini-4-argon-high",
-		Object:              "model",
-		OwnedBy:             "antigravity",
-		Type:                "antigravity",
-		DisplayName:         "Gemini 4 Argon",
-		Name:                "gemini-4-argon-high",
-		Description:         "Gemini 4 Argon (High)",
-		ContextLength:       1048576,
-		MaxCompletionTokens: 1048576,
-		SupportsWebSearch:   true,
-		Thinking: &ThinkingSupport{
-			Min:            1,
-			Max:            65535,
-			DynamicAllowed: true,
-			Levels:         []string{"low", "medium", "high"},
-		},
-		SupportedInputModalities:  []string{"text", "image", "audio", "video"},
-		SupportedOutputModalities: []string{"text"},
-		NativeCapabilities: &NativeCapabilities{
-			WebSearch: boolPointer(true),
-		},
-	}
-}
-
-func antigravityBuiltinGemini4ArgonMediumModelInfo() *ModelInfo {
-	return &ModelInfo{
-		ID:                  "gemini-4-argon-medium",
-		Object:              "model",
-		OwnedBy:             "antigravity",
-		Type:                "antigravity",
-		DisplayName:         "Gemini 4 Argon (Medium)",
-		Name:                "gemini-4-argon-medium",
-		Description:         "Gemini 4 Argon (Medium)",
-		ContextLength:       1048576,
-		MaxCompletionTokens: 1048576,
-		SupportsWebSearch:   true,
-		Thinking: &ThinkingSupport{
-			Min:            1,
-			Max:            65535,
-			DynamicAllowed: true,
-			Levels:         []string{"low", "medium", "high"},
-		},
-		SupportedInputModalities:  []string{"text", "image", "audio", "video"},
-		SupportedOutputModalities: []string{"text"},
-		NativeCapabilities: &NativeCapabilities{
-			WebSearch: boolPointer(true),
-		},
-	}
-}
-
-func antigravityBuiltinGemini4ArgonLowModelInfo() *ModelInfo {
-	return &ModelInfo{
-		ID:                  "gemini-4-argon-low",
-		Object:              "model",
-		OwnedBy:             "antigravity",
-		Type:                "antigravity",
-		DisplayName:         "Gemini 4 Argon (Low)",
-		Name:                "gemini-4-argon-low",
-		Description:         "Gemini 4 Argon (Low)",
-		ContextLength:       1048576,
-		MaxCompletionTokens: 1048576,
-		SupportsWebSearch:   true,
-		Thinking: &ThinkingSupport{
-			Min:            1,
-			Max:            65535,
-			DynamicAllowed: true,
-			Levels:         []string{"low", "medium", "high"},
-		},
-		SupportedInputModalities:  []string{"text", "image", "audio", "video"},
-		SupportedOutputModalities: []string{"text"},
-		NativeCapabilities: &NativeCapabilities{
-			WebSearch: boolPointer(true),
-		},
-	}
-}
-
-func antigravityBuiltinGemini4NeonHighModelInfo() *ModelInfo {
-	return &ModelInfo{
-		ID:                  "gemini-4-neon-high",
-		Object:              "model",
-		OwnedBy:             "antigravity",
-		Type:                "antigravity",
-		DisplayName:         "Gemini 4 Neon (High)",
-		Name:                "gemini-4-neon-high",
-		Description:         "Gemini 4 Neon (High)",
-		ContextLength:       1048576,
-		MaxCompletionTokens: 65536,
-		SupportsWebSearch:   true,
-		Thinking: &ThinkingSupport{
-			Min:            1,
-			Max:            65535,
-			DynamicAllowed: true,
-			Levels:         []string{"low", "medium", "high", "xhigh"},
-		},
-		SupportedInputModalities:  []string{"text", "image", "audio", "video"},
-		SupportedOutputModalities: []string{"text"},
-		NativeCapabilities: &NativeCapabilities{
-			WebSearch: boolPointer(true),
-		},
-	}
-}
-
-func antigravityBuiltinGemini4NeonXhighModelInfo() *ModelInfo {
-	return &ModelInfo{
-		ID:                  "gemini-4-neon-xhigh",
-		Object:              "model",
-		OwnedBy:             "antigravity",
-		Type:                "antigravity",
-		DisplayName:         "Gemini 4 Neon (Extra High)",
-		Name:                "gemini-4-neon-xhigh",
-		Description:         "Gemini 4 Neon (Extra High)",
-		ContextLength:       1048576,
-		MaxCompletionTokens: 65536,
-		SupportsWebSearch:   true,
-		Thinking: &ThinkingSupport{
-			Min:            1,
-			Max:            65535,
-			DynamicAllowed: true,
-			Levels:         []string{"low", "medium", "high", "xhigh"},
-		},
-		SupportedInputModalities:  []string{"text", "image", "audio", "video"},
-		SupportedOutputModalities: []string{"text"},
-		NativeCapabilities: &NativeCapabilities{
-			WebSearch: boolPointer(true),
-		},
-	}
-}
-
-func antigravityBuiltinGemini4NeonMediumModelInfo() *ModelInfo {
-	return &ModelInfo{
-		ID:                  "gemini-4-neon-medium",
-		Object:              "model",
-		OwnedBy:             "antigravity",
-		Type:                "antigravity",
-		DisplayName:         "Gemini 4 Neon (Medium)",
-		Name:                "gemini-4-neon-medium",
-		Description:         "Gemini 4 Neon (Medium)",
-		ContextLength:       1048576,
-		MaxCompletionTokens: 65536,
-		SupportsWebSearch:   true,
-		Thinking: &ThinkingSupport{
-			Min:            1,
-			Max:            65535,
-			DynamicAllowed: true,
-			Levels:         []string{"low", "medium", "high", "xhigh"},
-		},
-		SupportedInputModalities:  []string{"text", "image", "audio", "video"},
-		SupportedOutputModalities: []string{"text"},
-		NativeCapabilities: &NativeCapabilities{
-			WebSearch: boolPointer(true),
-		},
-	}
-}
-
-func antigravityBuiltinGemini4NeonLowModelInfo() *ModelInfo {
-	return &ModelInfo{
-		ID:                  "gemini-4-neon-low",
-		Object:              "model",
-		OwnedBy:             "antigravity",
-		Type:                "antigravity",
-		DisplayName:         "Gemini 4 Neon (Low)",
-		Name:                "gemini-4-neon-low",
-		Description:         "Gemini 4 Neon (Low)",
-		ContextLength:       1048576,
-		MaxCompletionTokens: 65536,
-		SupportsWebSearch:   true,
-		Thinking: &ThinkingSupport{
-			Min:            1,
-			Max:            65535,
-			DynamicAllowed: true,
-			Levels:         []string{"low", "medium", "high", "xhigh"},
-		},
-		SupportedInputModalities:  []string{"text", "image", "audio", "video"},
-		SupportedOutputModalities: []string{"text"},
-		NativeCapabilities: &NativeCapabilities{
-			WebSearch: boolPointer(true),
-		},
-	}
 }
 
 func normalizeAntigravityCapabilityModelID(modelID string) string {
@@ -1071,58 +593,76 @@ func cloneModelInfos(models []*ModelInfo) []*ModelInfo {
 //   - antigravity
 //   - xai
 //   - devin
+//   - copilot
 //   - meta
 func GetStaticModelDefinitionsByChannel(channel string) []*ModelInfo {
-	key := strings.ToLower(strings.TrimSpace(channel))
-	switch key {
+	return cloneModelInfos(staticModelDefinitionsByChannel(strings.ToLower(strings.TrimSpace(channel))))
+}
+
+// staticModelDefinitionsByChannel returns read-only catalog entries for a normalized channel.
+func staticModelDefinitionsByChannel(channel string) []*ModelInfo {
+	data := getModels()
+	if data == nil {
+		data = &staticModelsJSON{}
+	}
+	switch channel {
 	case "claude":
-		return GetClaudeModels()
-	case "gemini":
-		return GetGeminiModels()
-	case "gemini-interactions":
-		return GetGeminiModels()
+		return data.Claude
+	case "gemini", "gemini-interactions":
+		return data.Gemini
 	case "vertex":
-		return GetGeminiVertexModels()
+		return data.Vertex
 	case "aistudio":
-		return GetAIStudioModels()
+		return data.AIStudio
 	case "codex":
-		return GetCodexProModels()
+		return WithCodexBuiltins(data.CodexPro)
 	case "kimi", "kimi-ai", "kimi.ai", "kimi.com":
-		return GetKimiModels()
+		return data.Kimi
 	case "antigravity":
-		return GetAntigravityModels()
+		return data.Antigravity
 	case "xai", "x-ai", "grok":
-		return GetXAIModels()
+		return WithXAIBuiltins(data.XAI)
+	case "copilot":
+		return data.Copilot
 	case "devin":
-		return GetDevinModels()
+		return devinModelDefinitions()
 	case "meta", "muse":
-		return GetMetaModels()
+		return data.Meta
 	case "deepseek-web", "ds-web":
-		return GetDeepSeekWebModels()
+		return staticDeepSeekWebModels
 	default:
 		return nil
 	}
 }
 
 // LookupStaticModelInfoByChannel searches one provider-specific static section.
+// A channel-qualified query can also match a bare catalog ID.
 // It does not fall back across providers, so callers can preserve provenance.
 func LookupStaticModelInfoByChannel(modelID, channel string) *ModelInfo {
 	modelID = strings.TrimSpace(modelID)
 	if modelID == "" {
 		return nil
 	}
-	models := GetStaticModelDefinitionsByChannel(channel)
-	for _, model := range models {
-		if model != nil && model.ID == modelID {
-			return cloneModelInfo(model)
+	channel = strings.ToLower(strings.TrimSpace(channel))
+	models := staticModelDefinitionsByChannel(channel)
+	if model := findStaticModel(models, modelID); model != nil {
+		return cloneModelInfo(model)
+	}
+	if prefix, nativeID, qualified := strings.Cut(modelID, "/"); qualified && nativeID != "" && strings.EqualFold(prefix, channel) {
+		model := findStaticModel(models, nativeID)
+		if lowerID := strings.ToLower(nativeID); model == nil && lowerID != nativeID {
+			model = findStaticModel(models, lowerID)
+		}
+		if model != nil {
+			info := cloneModelInfo(model)
+			info.ID = channel + "/" + info.ID
+			return info
 		}
 	}
-	if strings.EqualFold(strings.TrimSpace(channel), "claude") {
+	if channel == "claude" {
 		for _, familyID := range claudeFamilyModelIDs(modelID) {
-			for _, model := range models {
-				if model != nil && model.ID == familyID {
-					return cloneModelInfo(model)
-				}
+			if model := findStaticModel(models, familyID); model != nil {
+				return cloneModelInfo(model)
 			}
 		}
 	}
@@ -1137,12 +677,25 @@ func GetMetaModels() []*ModelInfo {
 // LookupStaticModelInfo searches all static model definitions for a model by ID.
 // Returns nil if no matching model is found.
 func LookupStaticModelInfo(modelID string) *ModelInfo {
+	return lookupStaticModelInfo(modelID, devinModelDefinitions())
+}
+
+func lookupStaticModelInfo(modelID string, additionalCatalog []*ModelInfo) *ModelInfo {
+	modelID = strings.TrimSpace(modelID)
 	if modelID == "" {
 		return nil
 	}
+	if channel, _, qualified := strings.Cut(modelID, "/"); qualified {
+		if info := LookupStaticModelInfoByChannel(modelID, channel); info != nil {
+			return info
+		}
+	}
 
 	data := getModels()
-	allModels := [][]*ModelInfo{
+	if data == nil {
+		data = &staticModelsJSON{}
+	}
+	for _, models := range [][]*ModelInfo{
 		data.Claude,
 		data.Gemini,
 		data.Vertex,
@@ -1151,27 +704,27 @@ func LookupStaticModelInfo(modelID string) *ModelInfo {
 		data.Kimi,
 		data.Antigravity,
 		data.XAI,
-		GetDevinModels(),
-		GetMetaModels(),
-	}
-	for _, models := range allModels {
-		for _, m := range models {
-			if m != nil && m.ID == modelID {
-				return cloneModelInfo(m)
-			}
+		data.Meta,
+		data.Copilot,
+		// Keep the existing lookup order for bare IDs shared with independent catalogs.
+		additionalCatalog,
+	} {
+		if model := findStaticModel(models, modelID); model != nil {
+			return cloneModelInfo(model)
 		}
 	}
+	if strings.HasPrefix(modelID, "claude-") {
+		return LookupStaticModelInfoByChannel(modelID, "claude")
+	}
+	return nil
+}
 
-	// Dated and bracketed Claude variants (claude-sonnet-5-5-20261001,
-	// claude-opus-5-5[1m]) share the capabilities of their catalog entry.
-	for _, familyID := range claudeFamilyModelIDs(modelID) {
-		for _, m := range data.Claude {
-			if m != nil && m.ID == familyID {
-				return cloneModelInfo(m)
-			}
+func findStaticModel(models []*ModelInfo, modelID string) *ModelInfo {
+	for _, model := range models {
+		if model != nil && model.ID == modelID {
+			return model
 		}
 	}
-
 	return nil
 }
 
